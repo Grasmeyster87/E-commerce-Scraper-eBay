@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import ScrapingDelays from './ScrapingDelays';
+import ScrapingButton from './ScrapingButton';
 import axios from 'axios';
 import { useTranslation } from '../locales/LanguageContext';
 
@@ -14,14 +15,18 @@ export default function Sidebar({
     pagination,
     scrapeAllPages,
     setScrapeAllPages,
+    saveDebugHtml = false,
+    setSaveDebugHtml,
     scrapeProductPages = true,
     setScrapeProductPages,
     saveProductHtml = false,
     setSaveProductHtml,
     saveProductMedia = false,
     setSaveProductMedia,
+    onNewSearch,
     onNextPage,
     loading,
+    autoScraping = false,
     maxScrapePages,
     setMaxScrapePages,
     itemsPerPageSelection,
@@ -179,24 +184,49 @@ export default function Sidebar({
                                 </select>
                             </div>
 
-                            {/* Recursive Scrape Toggle */}
-                            <div className="bg-slate-950/60 border border-slate-900 p-3 rounded-xl flex items-center justify-between">
-                                <div>
-                                    <p className="text-xs font-mono text-slate-300">
-                                        {t('sidebar.scrapeAllPages')}
-                                    </p>
-                                    <p className="text-[9px] font-mono text-slate-600">
-                                        {t('sidebar.scrapeAllSubtitle')}
-                                    </p>
+                            {/* Search Pages Scrape & HTML Snapshot Config Block */}
+                            <div className="bg-slate-950/60 border border-slate-900 p-3 rounded-xl space-y-3">
+                                {/* Recursive Scrape Toggle */}
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <p className="text-xs font-mono text-slate-300">
+                                            {t('sidebar.scrapeAllPages')}
+                                        </p>
+                                        <p className="text-[9px] font-mono text-slate-600">
+                                            {t('sidebar.scrapeAllSubtitle')}
+                                        </p>
+                                    </div>
+                                    <input
+                                        type="checkbox"
+                                        checked={scrapeAllPages}
+                                        onChange={(e) =>
+                                            setScrapeAllPages(e.target.checked)
+                                        }
+                                        className="w-4 h-4 shrink-0 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-indigo-500 cursor-pointer"
+                                    />
                                 </div>
-                                <input
-                                    type="checkbox"
-                                    checked={scrapeAllPages}
-                                    onChange={(e) =>
-                                        setScrapeAllPages(e.target.checked)
-                                    }
-                                    className="w-4 h-4 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-indigo-500 cursor-pointer"
-                                />
+
+                                <hr className="border-slate-900" />
+
+                                {/* Save Found Products Search Page HTML Toggle */}
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <p className="text-xs font-mono text-slate-300">
+                                            {t('sidebar.saveDebugHtml')}
+                                        </p>
+                                        <p className="text-[9px] font-mono text-slate-600">
+                                            {t('sidebar.saveDebugHtmlSubtitle')}
+                                        </p>
+                                    </div>
+                                    <input
+                                        type="checkbox"
+                                        checked={saveDebugHtml}
+                                        onChange={(e) =>
+                                            setSaveDebugHtml && setSaveDebugHtml(e.target.checked)
+                                        }
+                                        className="w-4 h-4 shrink-0 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-indigo-500 cursor-pointer"
+                                    />
+                                </div>
                             </div>
 
                             {/* Scrape Product Pages Toggle */}
@@ -286,6 +316,21 @@ export default function Sidebar({
                                     />
                                 </div>
                             )}
+
+                            {/* Main Scraping Launch Button (~40% larger than controls below) */}
+                            <div className="pt-1 pb-1">
+                                <ScrapingButton
+                                    onClick={onNewSearch}
+                                    disabled={loading}
+                                    loading={loading && !autoScraping}
+                                    label={
+                                        loading && !autoScraping
+                                            ? t('app.scanning')
+                                            : t('sidebar.scrapingBtn')
+                                    }
+                                    ariaLabel={t('sidebar.startScrapingAria')}
+                                />
+                            </div>
 
                             {/* Manual Page-Turn Trigger */}
                             <button

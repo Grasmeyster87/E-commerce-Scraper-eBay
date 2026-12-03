@@ -15,12 +15,47 @@ import { useTranslation } from './locales/LanguageContext';
 const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5050';
 
 /**
+ * Automatically detects whether the user input is a direct URL ('link')
+ * or a keyword text query ('query').
+ * @param {string} input
+ * @returns {'link' | 'query'}
+ */
+const detectSearchMode = (input) => {
+    if (!input || typeof input !== 'string') return 'query';
+    const trimmed = input.trim();
+    if (!trimmed) return 'query';
+
+    // Explicit HTTP/HTTPS protocol is always treated as a direct link
+    if (/^https?:\/\//i.test(trimmed)) return 'link';
+
+    // Text with spaces without an explicit protocol is treated as a search query
+    if (/\s/.test(trimmed)) return 'query';
+
+    // Domain starting with www.
+    if (/^www\.[a-z0-9-]+(\.[a-z]{2,})+/i.test(trimmed)) return 'link';
+
+    // Direct eBay domain or domain.tld/path URL without protocol
+    if (
+        /^(?:[a-z0-9-]+\.)*(?:ebay\.[a-z.]{2,}|[a-z0-9-]+\.(?:com|net|org|ua|de|uk|co\.uk|fr|it|es|pl|ca|au|io))(?:\/|\?|#|$)/i.test(
+            trimmed,
+        )
+    ) {
+        return 'link';
+    }
+    if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/i.test(trimmed)) {
+        return 'link';
+    }
+
+    return 'query';
+};
+
+/**
  * Main Application Component
  * Manages the state, scraping orchestration, and SQLite3 database synchronization
  * for the eBay structural skeleton parsing tool.
  */
 function App() {
-    const { t } = useTranslation();
+    const { t, isRTL } = useTranslation();
 
     /**
      * SQLite3 Database settings state.
@@ -89,8 +124,8 @@ function App() {
     // Frontend-only pagination state for rendering localized chunks of accumulated data
     const [frontendPage, setFrontendPage] = useState(1);
 
-    // selection of search mode via text string and search or via link in which the required filters have already been created
-    const [searchMode, setSearchMode] = useState('query');
+    // Automatically detect search mode ('link' vs 'query') from input content
+    const searchMode = detectSearchMode(query);
 
     // State for storing a list of all available tables in the database
     const [availableTables, setAvailableTables] = useState([]);
@@ -242,17 +277,19 @@ function App() {
         isAutoCall = false,
         overrideTable = null,
     ) => {
-        if (!query && action === 'search')
+        const trimmedQuery = query.trim();
+        if (!trimmedQuery && action === 'search')
             return alert(t('app.queryAlert'));
         if (!isAutoCall) setLoading(true);
 
         // Fallback to override parameter to ensure the recursive step uses the correct sequential table
         const currentTableName = overrideTable || activeTable;
+        const detectedMode = detectSearchMode(trimmedQuery);
 
         try {
             const response = await axios.post(`${backendUrl}/api/scrape`, {
-                query,
-                searchMode,
+                query: trimmedQuery,
+                searchMode: detectedMode,
                 saveDebugHtml,
                 action,
                 itemsPerPage: itemsPerPageSelection,
@@ -784,10 +821,10 @@ function App() {
                             <LanguageSelector />
                         </div>
                     </div>
-                    <div className="flex gap-3">
+                    <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 focus-within:border-cyan-500/50 transition-colors">
                         <input
                             type="text"
-                            className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm focus:border-cyan-500/50 outline-none text-slate-200 placeholder-slate-600"
+                            className="flex-1 bg-transparent py-1 text-sm outline-none text-slate-200 placeholder-slate-600 min-w-0"
                             placeholder={t('app.searchPlaceholder')}
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
@@ -796,61 +833,23 @@ function App() {
                             }
                             disabled={loading}
                         />
-                        <button
-                            onClick={() => handleScrape('search')}
-                            disabled={loading}
-                            className="bg-linear-to-r from-cyan-500 to-indigo-600 text-slate-950 font-bold px-6 py-3 rounded-xl shadow-lg active:scale-95 disabled:opacity-50 shrink-0"
-                        >
-                            {loading && !autoScraping
-                                ? t('app.scanning')
-                                : t('app.newSearch')}
-                        </button>
-                    </div>
-
-                    {/* Блок з чекбоксом та радіокнопками */}
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-4 px-2">
-                        <label className="flex items-center gap-2 cursor-pointer group text-slate-400 text-sm hover:text-slate-200 transition-colors">
-                            <input
-                                type="checkbox"
-                                checked={saveDebugHtml}
-                                onChange={(e) =>
-                                    setSaveDebugHtml(e.target.checked)
-                                }
-                                className="w-4 h-4 accent-indigo-500 rounded cursor-pointer"
-                            />
-                            <span>{t('app.saveDebugHtml')}</span>
-                        </label>
-
-                        {/* Радіокнопки для вибору режиму */}
-                        <div className="flex items-center space-x-4 bg-slate-950/50 p-2 rounded-xl border border-slate-800/80">
-                            <label className="flex items-center space-x-2 text-sm text-slate-300 cursor-pointer hover:text-slate-100 transition-colors">
-                                <input
-                                    type="radio"
-                                    name="searchMode"
-                                    value="query"
-                                    checked={searchMode === 'query'}
-                                    onChange={(e) =>
-                                        setSearchMode(e.target.value)
-                                    }
-                                    className="accent-cyan-500 w-4 h-4 cursor-pointer"
-                                />
-                                <span>{t('app.searchByQuery')}</span>
-                            </label>
-
-                            <label className="flex items-center space-x-2 text-sm text-slate-300 cursor-pointer hover:text-slate-100 transition-colors">
-                                <input
-                                    type="radio"
-                                    name="searchMode"
-                                    value="link"
-                                    checked={searchMode === 'link'}
-                                    onChange={(e) =>
-                                        setSearchMode(e.target.value)
-                                    }
-                                    className="accent-cyan-500 w-4 h-4 cursor-pointer"
-                                />
-                                <span>{t('app.searchByLink')}</span>
-                            </label>
-                        </div>
+                        {query.trim() && (
+                            <span
+                                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border select-none flex items-center gap-1.5 ${
+                                    searchMode === 'link'
+                                        ? 'bg-cyan-950/60 text-cyan-400 border-cyan-500/30'
+                                        : 'bg-indigo-950/60 text-indigo-300 border-indigo-500/30'
+                                }`}
+                                dir={isRTL ? 'rtl' : 'ltr'}
+                            >
+                                <span>{searchMode === 'link' ? '🔗' : '🔍'}</span>
+                                <span className="hidden sm:inline">
+                                    {searchMode === 'link'
+                                        ? t('app.searchByLink')
+                                        : t('app.searchByQuery')}
+                                </span>
+                            </span>
+                        )}
                     </div>
                 </div>
 
@@ -867,14 +866,18 @@ function App() {
                         pagination={pagination}
                         scrapeAllPages={scrapeAllPages}
                         setScrapeAllPages={setScrapeAllPages}
+                        saveDebugHtml={saveDebugHtml}
+                        setSaveDebugHtml={setSaveDebugHtml}
                         scrapeProductPages={scrapeProductPages}
                         setScrapeProductPages={setScrapeProductPages}
                         saveProductHtml={saveProductHtml}
                         setSaveProductHtml={setSaveProductHtml}
                         saveProductMedia={saveProductMedia}
                         setSaveProductMedia={setSaveProductMedia}
+                        onNewSearch={() => handleScrape('search')}
                         onNextPage={() => handleScrape('next')}
                         loading={loading}
+                        autoScraping={autoScraping}
                         maxScrapePages={maxScrapePages}
                         setMaxScrapePages={setMaxScrapePages}
                         itemsPerPageSelection={itemsPerPageSelection}

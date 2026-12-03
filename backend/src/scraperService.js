@@ -88,18 +88,31 @@ export async function runEbayScraper(
 
         // NAVIGATION LOGIC
         if (action === 'search') {
+            const trimmedQuery = (searchQuery || '').trim();
+            const isUrl =
+                searchMode === 'link' ||
+                /^https?:\/\//i.test(trimmedQuery) ||
+                /^www\.[a-z0-9-]+(\.[a-z]{2,})+/i.test(trimmedQuery) ||
+                /^(?:[a-z0-9-]+\.)*(?:ebay\.[a-z.]{2,}|[a-z0-9-]+\.(?:com|net|org|ua|de|uk|co\.uk|fr|it|es|pl|ca|au|io))(?:\/|\?|#|$)/i.test(
+                    trimmedQuery,
+                ) ||
+                /^(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S*/i.test(trimmedQuery);
+
             // Branching search logic
-            if (searchMode === 'link') {
-                console.log(`🔗 Navigating directly to URL: ${searchQuery}`);
+            if (isUrl) {
+                const targetUrl = /^https?:\/\//i.test(trimmedQuery)
+                    ? trimmedQuery
+                    : `https://${trimmedQuery}`;
+                console.log(`🔗 Navigating directly to URL: ${targetUrl}`);
                 // Go directly to the generated link with filters
-                await scraper.page.goto(searchQuery, {
+                await scraper.page.goto(targetUrl, {
                     waitUntil: 'networkidle2',
                     timeout: 60000,
                 });
             } else {
-                console.log(`🔍 Searching by query: ${searchQuery}`);
+                console.log(`🔍 Searching by query: ${trimmedQuery}`);
                 // Standard search by entering text into the input
-                await scraper.search(searchQuery, itemsPerPage);
+                await scraper.search(trimmedQuery, itemsPerPage);
                 await page
                     .waitForNavigation({
                         waitUntil: 'networkidle2',
