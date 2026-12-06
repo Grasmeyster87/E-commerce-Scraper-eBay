@@ -350,6 +350,10 @@ export class ProductScraperService {
         if (!job) return;
 
         const sendEvent = (data) => {
+            if (!Array.isArray(job.eventHistory)) {
+                job.eventHistory = [];
+            }
+            job.eventHistory.push(data);
             if (job.res) {
                 job.res.write(`data: ${JSON.stringify(data)}\n\n`);
             }
@@ -359,8 +363,12 @@ export class ProductScraperService {
             saveProductHtml = false,
             saveProductMedia = false,
             pageDelays = [1500],
+            scrapeWithoutGB = false,
+            scrapeWithGBFP = false,
         } = options;
+        const isHeadlessMode = !!(scrapeWithoutGB || scrapeWithGBFP);
 
+        let browser = null;
         try {
             const db = await DBService.connect(dbSettings);
             let cards = [];
@@ -372,6 +380,7 @@ export class ProductScraperService {
 
             if (!cards || cards.length === 0) {
                 job.status = 'error';
+                job.isDone = true;
                 sendEvent({ type: 'error', message: 'У таблиці немає карток або посилань для скрапінгу.' });
                 return;
             }
@@ -417,6 +426,7 @@ export class ProductScraperService {
                 this.updateItemLog(tableFolder, logData, {});
                 this.appendTxtLog(tableFolder, `[ЗАВЕРШЕНО] Всі ${cards.length} товарів уже успішно скраплені раніше.`);
 
+                job.isDone = true;
                 sendEvent({
                     type: 'finish',
                     totalCards: cards.length,
@@ -430,12 +440,17 @@ export class ProductScraperService {
             }
 
             // Підключення до браузера (автоматично запускає Chrome при необхідності)
-            let browser = null;
+            console.log(
+                `🌐 [ProductScraper] Підключення до браузера для "${tableName}" (pending: ${pendingCards.length}, headless: ${isHeadlessMode}, WithoutGB: ${!!scrapeWithoutGB}, WithGBFP: ${!!scrapeWithGBFP})`
+            );
             try {
                 browser = await this.connectBrowser(options);
+                console.log(`✅ [ProductScraper] Браузер підключено (mode: ${BrowserService.currentMode || 'unknown'}). Починаємо цикл товарів...`);
             } catch (browserErr) {
                 job.status = 'error';
+                job.isDone = true;
                 logData.status = 'error';
+                console.error(`❌ [ProductScraper] Помилка connectBrowser:`, browserErr);
                 this.appendTxtLog(tableFolder, `[ПОМИЛКА БРАУЗЕРА] ${browserErr.message}`);
                 sendEvent({ type: 'error', message: `Помилка підключення до Chrome: ${browserErr.message}` });
                 return;
@@ -534,8 +549,17 @@ export class ProductScraperService {
 
                     // 1. Парсинг товару
                     const productData = await ProductParser.parseProduct(productPage);
+                    if (!productData.title) {
+                        const pageTitle = await productPage.title().catch(() => '');
+                        const pageUrl = productPage.url();
+                        console.warn(
+                            `⚠️ [ProductScraper] Не вдалося визначити назву товару ${card.id}. Title: "${pageTitle}" | URL: ${pageUrl}`
+                        );
+                    }
                     // 2. Парсинг опису
                     const descriptionData = await ProductParser.parseDescription(productPage);
+
+                    if (job.isCancelled) break;
 
                     // 3. Збереження HTML та медіа
                     let htmlFilePath = null;
@@ -696,10 +720,6 @@ export class ProductScraperService {
                 await delay(delayMs);
             }
 
-            if (browser) {
-                await browser.disconnect().catch(() => {});
-            }
-
             logData.isFullyFinished = cards.length > 0 && completedCardIds.size >= cards.length;
             logData.status = job.isCancelled
                 ? 'cancelled'
@@ -713,6 +733,7 @@ export class ProductScraperService {
                 : `[СЕСІЯ ЗАВЕРШЕНА] Опрацьовано: ${completedCardIds.size}/${cards.length}. Повний скрапінг: ${logData.isFullyFinished ? 'ТАК' : 'НІ'}`;
             this.appendTxtLog(tableFolder, finishMsg);
 
+            job.isDone = true;
             sendEvent({
                 type: 'finish',
                 totalCards: cards.length,
@@ -725,7 +746,12 @@ export class ProductScraperService {
         } catch (err) {
             console.error('❌ Критична помилка у runExistingTableJob:', err);
             job.status = 'error';
+            job.isDone = true;
             sendEvent({ type: 'error', message: err.message });
+        } finally {
+            if (browser) {
+                await browser.disconnect().catch(() => {});
+            }
         }
     }
 

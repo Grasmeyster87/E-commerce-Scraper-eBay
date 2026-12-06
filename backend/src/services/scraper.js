@@ -15,6 +15,56 @@ export class EbayScraper {
         this.page = page;
         /** @type {string|null} Resolved global CSS container selector string targeting the item grid container */
         this.listSelector = null;
+        /** @type {Object|null} Diagnostic telemetry collected during search page resolution */
+        this.lastDiagnostics = null;
+    }
+
+    /**
+     * Inspects current page state for URL, title, anti-bot challenges, and DOM metrics.
+     * @async
+     * @method inspectPageDiagnostics
+     * @returns {Promise<Object>}
+     */
+    async inspectPageDiagnostics() {
+        try {
+            const info = await this.page.evaluate(() => {
+                const url = window.location.href;
+                const title = document.title || '';
+                const bodyText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
+                const ulCount = document.querySelectorAll('ul').length;
+                const sCardCount = document.querySelectorAll('li[class*="s-card"], li.s-item').length;
+                const challengeKeywords = [
+                    'pardon our interruption',
+                    'checking your browser',
+                    'verify you are human',
+                    'security measure',
+                    'access denied',
+                    'captcha',
+                    'splashui',
+                ];
+                const lowerAll = `${url} ${title} ${bodyText.slice(0, 1200)}`.toLowerCase();
+                const matchedChallenge = challengeKeywords.find((kw) => lowerAll.includes(kw)) || null;
+                return {
+                    url,
+                    title,
+                    ulCount,
+                    sCardCount,
+                    textLength: bodyText.length,
+                    previewText: bodyText.slice(0, 260),
+                    challengeDetected: !!matchedChallenge,
+                    matchedChallenge,
+                };
+            });
+            this.lastDiagnostics = info;
+            return info;
+        } catch (err) {
+            return {
+                url: this.page.url?.() || '',
+                title: '',
+                challengeDetected: false,
+                error: err.message,
+            };
+        }
     }
 
     /**
@@ -31,7 +81,9 @@ export class EbayScraper {
         if (itemsPerPage) {
             url += `&_ipg=${itemsPerPage}`;
         }
-        await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+        console.log(`🌐 Navigating to search URL: ${url}`);
+        await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await new Promise((r) => setTimeout(r, 1500));
     }
 
     /**
@@ -45,6 +97,16 @@ export class EbayScraper {
         console.log(
             '🔍 Analyzing page architecture: searching for primary product layout structures...',
         );
+        const preDiag = await this.inspectPageDiagnostics();
+        console.log(
+            `📄 Page Diagnostics -> URL: ${preDiag.url} | Title: "${preDiag.title}" | <ul> count: ${preDiag.ulCount} | s-card/s-item: ${preDiag.sCardCount}`,
+        );
+        if (preDiag.challengeDetected) {
+            console.warn(
+                `🛡️ Anti-Bot / Verification Detected ("${preDiag.matchedChallenge}")! Page preview: ${preDiag.previewText}`,
+            );
+        }
+
         try {
             await this.page.waitForSelector('body', { timeout: 10000 });
             await this.page.waitForFunction(
@@ -74,9 +136,13 @@ export class EbayScraper {
                 },
                 { timeout: 15000 },
             );
-        } catch (error) {
+        } catch {
+            const failDiag = await this.inspectPageDiagnostics();
             console.log(
                 '⚠️ Architecture Warning: Product list node resolution timed out.',
+            );
+            console.log(
+                `🔎 Timeout Diagnostics -> URL: ${failDiag.url} | Title: "${failDiag.title}" | Challenge: ${failDiag.challengeDetected ? failDiag.matchedChallenge : 'No'} | Text len: ${failDiag.textLength} | Preview: "${failDiag.previewText}"`,
             );
             return;
         }

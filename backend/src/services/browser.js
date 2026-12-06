@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import http from 'http';
 import { fileURLToPath } from 'url';
 import { exec, spawn } from 'child_process';
 import puppeteer from 'puppeteer-extra';
@@ -15,6 +16,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export class BrowserService {
     static currentMode = null; // 'gui' | 'headless' | null
     static activeBrowser = null;
+    static chromePid = null;
 
     /**
      * Отримує абсолютний шлях до директорії browser_profile
@@ -82,40 +84,155 @@ export class BrowserService {
     }
 
     /**
-     * Завершує процеси Chrome, що займають порт віддаленого налагодження 9222
+     * Перевіряє, чи відповідає порт віддаленого налагодження Chrome (9222) по HTTP.
+     */
+    static isPortActive(port = 9222) {
+        return new Promise((resolve) => {
+            const req = http.get(`http://127.0.0.1:${port}/json/version`, (res) => {
+                res.resume();
+                resolve(res.statusCode === 200);
+            });
+            req.on('error', () => resolve(false));
+            req.setTimeout(800, () => {
+                req.destroy();
+                resolve(false);
+            });
+        });
+    }
+
+    /**
+     * Підключається до Chrome через Puppeteer з обмеженим таймаутом (щоб уникнути тривалого зависання сокета).
+     */
+    static async connectWithTimeout(port = 9222, timeoutMs = 2500) {
+        const isReady = await this.isPortActive(port);
+        if (!isReady) return null;
+
+        let timeoutId;
+        try {
+            return await Promise.race([
+                puppeteer.connect({
+                    browserURL: `http://127.0.0.1:${port}`,
+                    defaultViewport: null,
+                }),
+                new Promise((_, reject) => {
+                    timeoutId = setTimeout(() => reject(new Error('CDP connect timeout')), timeoutMs);
+                }),
+            ]);
+        } catch {
+            return null;
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
+        }
+    }
+
+    /**
+     * Перевіряє через tasklist, чи належить PID процесу Google Chrome (chrome.exe).
+     */
+    static isChromePid(pid) {
+        if (!pid || isNaN(pid) || pid <= 0 || pid === process.pid) {
+            return Promise.resolve(false);
+        }
+        return new Promise((resolve) => {
+            exec(`tasklist /FI "PID eq ${pid}" /FO CSV /NH`, (err, stdout) => {
+                if (err || !stdout) return resolve(false);
+                const lower = stdout.toLowerCase();
+                resolve(lower.includes('chrome.exe'));
+            });
+        });
+    }
+
+    /**
+     * Безпечно завершує процеси Chrome, що займають порт 9222.
+     * Спершу закриває браузер штатно через CDP (щоб зберегти cookies та зняти Lock профілю),
+     * і лише за потреби завершує підтверджені процеси chrome.exe (ніколи не процес Node.js).
      */
     static async killChromeProcesses(port = 9222) {
-        if (this.activeBrowser) {
-            try {
-                await this.activeBrowser.close().catch(() => {});
-            } catch {}
-            this.activeBrowser = null;
+        console.log(`🔧 [BrowserService] Завершення Chrome на порті ${port} (Server PID: ${process.pid})...`);
+
+        // 1. Штатне закриття через активне CDP-підключення (якщо activeBrowser вже відключений — перепідключаємося)
+        let browserClosedGracefully = false;
+        try {
+            let browserToClose =
+                this.activeBrowser && this.activeBrowser.connected
+                    ? this.activeBrowser
+                    : null;
+            if (!browserToClose) {
+                browserToClose = await this.connectWithTimeout(port, 2500);
+            }
+            if (browserToClose) {
+                await browserToClose.close().catch(() => {});
+                browserClosedGracefully = true;
+            }
+        } catch {}
+        this.activeBrowser = null;
+
+        // Якщо браузер закривався штатно, чекаємо до 3.5 сек, поки Chrome збереже профіль і закриє HTTP CDP
+        if (browserClosedGracefully) {
+            for (let i = 0; i < 14; i++) {
+                await delay(250);
+                const active = await this.isPortActive(port);
+                if (!active) {
+                    console.log('✅ [BrowserService] Chrome завершено штатно (cookies та профіль збережено).');
+                    await delay(300);
+                    break;
+                }
+            }
         }
 
-        return new Promise((resolve) => {
+        // 2. Перевіряємо залишкові процеси chrome.exe на порту (тільки Local Address LISTENING, виключаючи Server PID)
+        const candidatePids = await new Promise((resolve) => {
             exec(`netstat -ano | findstr :${port}`, (err, stdout) => {
-                if (err || !stdout) return resolve();
-                const lines = stdout.trim().split('\n');
                 const pids = new Set();
-                for (const line of lines) {
-                    const parts = line.trim().split(/\s+/);
-                    if (parts.length >= 5) {
-                        const pid = parseInt(parts[parts.length - 1], 10);
-                        if (pid && !isNaN(pid) && pid > 0) {
-                            pids.add(pid);
+                if (this.chromePid && this.chromePid !== process.pid) {
+                    pids.add(this.chromePid);
+                }
+                if (!err && stdout) {
+                    const lines = stdout.trim().split('\n');
+                    for (const line of lines) {
+                        const parts = line.trim().split(/\s+/);
+                        // Формат Windows netstat: Proto LocalAddress ForeignAddress State PID
+                        if (parts.length >= 5) {
+                            const localAddr = parts[1] || '';
+                            const state = (parts[3] || '').toUpperCase();
+                            const pid = parseInt(parts[parts.length - 1], 10);
+                            if (
+                                localAddr.endsWith(`:${port}`) &&
+                                state === 'LISTENING' &&
+                                pid &&
+                                !isNaN(pid) &&
+                                pid > 0 &&
+                                pid !== process.pid
+                            ) {
+                                pids.add(pid);
+                            }
                         }
                     }
                 }
-                if (pids.size === 0) return resolve();
-                let killed = 0;
-                pids.forEach((pid) => {
-                    exec(`taskkill /F /T /PID ${pid}`, () => {
-                        killed++;
-                        if (killed >= pids.size) resolve();
-                    });
-                });
+                resolve([...pids]);
             });
         });
+
+        const verifiedChromePids = [];
+        for (const pid of candidatePids) {
+            if (await this.isChromePid(pid)) {
+                verifiedChromePids.push(pid);
+            }
+        }
+
+        if (verifiedChromePids.length > 0) {
+            console.log(`🛑 [BrowserService] Примусове завершення процесів chrome.exe PID: ${verifiedChromePids.join(', ')}`);
+            await Promise.all(
+                verifiedChromePids.map(
+                    (pid) =>
+                        new Promise((res) => {
+                            exec(`taskkill /F /T /PID ${pid}`, () => res());
+                        }),
+                ),
+            );
+            await delay(1000);
+        }
+
+        this.chromePid = null;
     }
 
     /**
@@ -170,6 +287,10 @@ export class BrowserService {
         const chromeExe = this.getChromePath();
         const profilePath = this.getProfilePath();
 
+        if (!fs.existsSync(chromeExe)) {
+            throw new Error(`Виконуваний файл Chrome не знайдено за шляхом: ${chromeExe}`);
+        }
+
         const args = [
             `--remote-debugging-port=9222`,
             `--user-data-dir=${profilePath}`,
@@ -192,7 +313,9 @@ export class BrowserService {
             detached: true,
             stdio: 'ignore',
         });
+        this.chromePid = child.pid || null;
         child.unref();
+        console.log(`🆔 [BrowserService] Запущено процес Chrome PID: ${this.chromePid} (режим: ${headless ? 'headless' : 'gui'})`);
 
         let browser = null;
         for (let attempt = 1; attempt <= 15; attempt++) {
@@ -222,12 +345,7 @@ export class BrowserService {
     static async ensureBrowser({ headless = false, forceRestart = false } = {}) {
         const targetMode = headless ? 'headless' : 'gui';
 
-        let browser = await puppeteer
-            .connect({
-                browserURL: 'http://127.0.0.1:9222',
-                defaultViewport: null,
-            })
-            .catch(() => null);
+        let browser = await this.connectWithTimeout(9222, 2500);
 
         if (browser) {
             if (!forceRestart && this.currentMode === targetMode) {
@@ -236,8 +354,9 @@ export class BrowserService {
             }
 
             console.log(`🔁 Перезавантаження браузера для переходу з [${this.currentMode || 'поточного'}] у режим [${targetMode}]...`);
+            this.activeBrowser = browser;
             await this.killChromeProcesses(9222);
-            await delay(1200);
+            await delay(800);
         }
 
         return await this.launchChrome({ headless });

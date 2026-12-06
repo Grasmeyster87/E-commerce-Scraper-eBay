@@ -13,6 +13,14 @@ import { BrowserService } from './services/browser.js';
 const app = express();
 const PORT = process.env.PORT || 5050;
 
+// Захист від несподіваного аварійного завершення бекенду з детальним логуванням
+process.on('uncaughtException', (err) => {
+    console.error('💥 [BACKEND] Uncaught Exception:', err);
+});
+process.on('unhandledRejection', (reason) => {
+    console.error('💥 [BACKEND] Unhandled Rejection:', reason);
+});
+
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
@@ -59,6 +67,21 @@ app.post('/api/scrape', async (req, res) => {
         // Process the cards
         const processedCards = CardService.processRawData(result.data);
 
+        // Якщо це новий пошук і знайдено 0 карток — не створюємо порожню таблицю, повертаємо діагностику
+        if (action === 'search' && processedCards.length === 0) {
+            console.warn(
+                `⚠️ [SCRAPE] Початковий пошук повернув 0 карток! Діагностика:`,
+                result.diagnostics || {},
+            );
+            return res.json({
+                success: true,
+                tableName: null,
+                data: [],
+                pagination: result.pagination,
+                diagnostics: result.diagnostics || null,
+            });
+        }
+
         // Determine the table name
         let tableName = activeTable;
 
@@ -102,6 +125,7 @@ app.post('/api/scrape', async (req, res) => {
             tableName: tableName,
             data: processedCards,
             pagination: result.pagination,
+            diagnostics: result.diagnostics || null,
         });
     } catch (error) {
         console.error('❌ Backend error:', error.message);
@@ -247,25 +271,44 @@ app.listen(PORT, () => {
 app.delete('/api/tables/:tableName', async (req, res) => {
     const { tableName } = req.params;
     // Getting the DB settings from the request body
-    const { dbSettings } = req.body;
+    const { dbSettings } = req.body || {};
 
     if (!tableName || !tableName.startsWith('tbl_')) {
         return res.status(400).json({ error: 'Invalid table name' });
     }
 
+    // Скасовуємо активні фонові завдання для цієї таблиці перед її видаленням
+    Object.values(ProductScraperService.jobs).forEach((job) => {
+        if (job && job.tableName === tableName && !job.isDone) {
+            job.isCancelled = true;
+            console.log(`🛑 Скасовано активне завдання скрапінгу ${job.id} через видалення таблиці ${tableName}`);
+        }
+    });
+    Object.values(LinkChecker.jobs).forEach((job) => {
+        if (job && job.tableName === tableName) {
+            job.isCancelled = true;
+        }
+    });
+
+    let db = null;
     try {
         // We use the correct methods of your DBService
-        const db = await DBService.connect(dbSettings);
-        await DBService.run(db, `DROP TABLE IF EXISTS ${tableName}`);
+        db = await DBService.connect(dbSettings);
+        await DBService.run(db, `DROP TABLE IF EXISTS "${tableName}"`);
         await DBService.run(db, `DROP TABLE IF EXISTS "${tableName}_goods"`);
         await DBService.run(db, `DROP TABLE IF EXISTS "${tableName}_товари"`);
-        db.close();
 
         console.log(`🗑️ Table dropped from database: ${tableName} (and "${tableName}_goods")`);
         res.json({ success: true, message: `Table ${tableName} successfully deleted.` });
     } catch (error) {
-        console.error(`Error deleting table ${tableName}:`, error);
+        console.error(`❌ Error deleting table ${tableName}:`, error);
         res.status(500).json({ error: error.message });
+    } finally {
+        if (db) {
+            try {
+                db.close();
+            } catch {}
+        }
     }
 });
 
@@ -288,7 +331,7 @@ app.post('/api/check-links/start', async (req, res) => {
     if (!tableName) return res.status(400).json({ error: 'Table name is required' });
 
     const jobId = Date.now().toString();
-    LinkChecker.jobs[jobId] = { status: 'starting', res: null, isPaused: false, isCancelled: false };
+    LinkChecker.jobs[jobId] = { tableName, status: 'starting', res: null, isPaused: false, isCancelled: false };
 
     // Fire the async task in the background
     LinkChecker.runJob(jobId, tableName, dbSettings).catch(console.error);
@@ -378,6 +421,8 @@ app.post('/api/scrape-existing/start', async (req, res) => {
         res: null,
         isPaused: false,
         isCancelled: false,
+        isDone: false,
+        eventHistory: [],
     };
 
     // Run job in background
@@ -426,6 +471,17 @@ app.get('/api/scrape-existing/stream/:jobId', (req, res) => {
     }
 
     job.res = res;
+
+    // Негайно відправляємо вже буферизовані події, які могли виникнути до підключення EventSource
+    if (Array.isArray(job.eventHistory) && job.eventHistory.length > 0) {
+        for (const evt of job.eventHistory) {
+            res.write(`data: ${JSON.stringify(evt)}\n\n`);
+        }
+    }
+
+    if (job.isDone) {
+        return res.end();
+    }
 
     req.on('close', () => {
         job.res = null;

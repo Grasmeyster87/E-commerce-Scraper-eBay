@@ -46,17 +46,13 @@ export async function runEbayScraper(
         // If switching from GUI to Headless for GBFP on page 2+:
         if (scrapeWithGBFP && isHeadless && BrowserService.currentMode === 'gui') {
             try {
-                const existing = await puppeteer
-                    .connect({
-                        browserURL: 'http://127.0.0.1:9222',
-                        defaultViewport: null,
-                    })
-                    .catch(() => null);
+                const existing = await BrowserService.connectWithTimeout(9222, 2500);
                 if (existing) {
                     const openPages = await existing.pages();
                     if (openPages.length > 0) {
                         previousUrl = openPages[0].url();
                     }
+                    await existing.disconnect().catch(() => {});
                 }
             } catch {}
         }
@@ -185,8 +181,17 @@ export async function runEbayScraper(
 
         const data = await scraper.scrapePage();
         const pagination = await scraper.getPaginationInfo();
+        const diagnostics = scraper.lastDiagnostics || (await scraper.inspectPageDiagnostics());
 
-        return { data, pagination };
+        if (data.length === 0 && !saveDebugHtml) {
+            try {
+                const htmlContent = await page.content();
+                const debugPath = FileHandler.saveDebugInfo(htmlContent, null, 'ebay_empty_diagnostic');
+                console.log(`📝 [Diagnostic] Збережено HTML порожньої сторінки для аналізу: ${debugPath}`);
+            } catch {}
+        }
+
+        return { data, pagination, diagnostics };
     } catch (error) {
         console.error('❌ Помилка в логіці скрапера:', error.message);
         throw error;
