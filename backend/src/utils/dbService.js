@@ -449,27 +449,36 @@ export class DBService {
         if (!cards || cards.length === 0) return;
         const db = await this.connect(dbSettings);
 
-        const stmt = db.prepare(`INSERT OR REPLACE INTO ${tableName} 
-            (id, url, img, cardChecked, uniqueness, currentDepth, maxDepth, showCleanText, saveCardLink, saveImgLink, lines) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        return new Promise((resolve, reject) => {
+            db.serialize(() => {
+                const stmt = db.prepare(`INSERT OR REPLACE INTO ${tableName} 
+                    (id, url, img, cardChecked, uniqueness, currentDepth, maxDepth, showCleanText, saveCardLink, saveImgLink, lines) 
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
-        for (const card of cards) {
-            stmt.run([
-                card.id,
-                card.url,
-                card.img,
-                card.cardChecked ? 1 : 0,
-                card.uniqueness ? 1 : 0,
-                card.currentDepth,
-                card.maxDepth,
-                card.showCleanText ? 1 : 0,
-                card.saveCardLink ? 1 : 0,
-                card.saveImgLink ? 1 : 0,
-                JSON.stringify(card.lines),
-            ]);
-        }
-        stmt.finalize();
-        db.close();
+                for (const card of cards) {
+                    stmt.run([
+                        card.id,
+                        card.url,
+                        card.img,
+                        card.cardChecked ? 1 : 0,
+                        card.uniqueness ? 1 : 0,
+                        card.currentDepth,
+                        card.maxDepth,
+                        card.showCleanText ? 1 : 0,
+                        card.saveCardLink ? 1 : 0,
+                        card.saveImgLink ? 1 : 0,
+                        JSON.stringify(card.lines),
+                    ]);
+                }
+                stmt.finalize((finErr) => {
+                    db.close((closeErr) => {
+                        if (finErr) reject(finErr);
+                        else if (closeErr) reject(closeErr);
+                        else resolve();
+                    });
+                });
+            });
+        });
     }
 
     /**

@@ -7,17 +7,22 @@ const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5050';
 export default function ExistingTableScrapeModal({
     isOpen,
     onClose,
+    onCancelCollection = null,
     tableName,
     dbSettings,
     options = {},
     autoStart = false,
     mode = 'existing',
     title = null,
+    isCollectingPages = false,
+    pagesProgress = null,
+    collectionLogs = [],
 }) {
     const { t } = useTranslation();
     const [status, setStatus] = useState('idle'); // idle, starting, running, paused, finished, cancelled, error
     const [stats, setStats] = useState({
         totalCards: 0,
+        totalPages: 1,
         completedCount: 0,
         pendingCount: 0,
         isFullyFinished: false,
@@ -31,13 +36,18 @@ export default function ExistingTableScrapeModal({
     const logsEndRef = useRef(null);
     const eventSourceRef = useRef(null);
     const startJobRef = useRef(null);
+    const hasCollectionLogsRef = useRef(false);
+
+    useEffect(() => {
+        hasCollectionLogsRef.current = collectionLogs.length > 0;
+    }, [collectionLogs]);
 
     // Auto-scroll to bottom of logs
     useEffect(() => {
         if (logsEndRef.current) {
             logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
         }
-    }, [logs]);
+    }, [logs, collectionLogs]);
 
     // Cleanup EventSource on component unmount
     useEffect(() => {
@@ -94,6 +104,7 @@ export default function ExistingTableScrapeModal({
                         setStats((prev) => ({
                             ...prev,
                             totalCards: data.totalCards,
+                            totalPages: data.totalPages || prev.totalPages || 1,
                             completedCount: data.completedCount,
                             pendingCount: data.pendingCount,
                             isFullyFinished: data.isFullyFinished,
@@ -233,19 +244,27 @@ export default function ExistingTableScrapeModal({
 
     startJobRef.current = handleStartJob;
 
-    // Initial check of table status and folder upon opening modal
+    // Initial check of table status and folder upon opening modal (runs once page collection completes)
     useEffect(() => {
         if (!isOpen || !tableName) return;
-
-        setStatus('idle');
-        setLogs([]);
-        setCurrentJobId(null);
-        setIsPaused(false);
 
         if (eventSourceRef.current) {
             eventSourceRef.current.close();
             eventSourceRef.current = null;
         }
+
+        if (isCollectingPages) {
+            setStatus('idle');
+            setLogs([]);
+            setCurrentJobId(null);
+            setIsPaused(false);
+            return;
+        }
+
+        setStatus('idle');
+        setLogs([]);
+        setCurrentJobId(null);
+        setIsPaused(false);
 
         let isCancelled = false;
         let autoStartTimer = null;
@@ -261,6 +280,7 @@ export default function ExistingTableScrapeModal({
                     const data = res.data;
                     setStats({
                         totalCards: data.totalCards || 0,
+                        totalPages: data.totalPages || 1,
                         completedCount: data.completedCount || 0,
                         pendingCount: data.pendingCount || 0,
                         isFullyFinished: !!data.isFullyFinished,
@@ -273,7 +293,7 @@ export default function ExistingTableScrapeModal({
                     });
 
                     const initialLogs = [];
-                    if (mode === 'new_search') {
+                    if (mode === 'new_search' && !hasCollectionLogsRef.current) {
                         initialLogs.push({
                             type: 'info',
                             text: t('existingTableScrape.logNewSearchStarted', {
@@ -362,7 +382,7 @@ export default function ExistingTableScrapeModal({
             isCancelled = true;
             if (autoStartTimer) clearTimeout(autoStartTimer);
         };
-    }, [isOpen, tableName, dbSettings, autoStart, mode, t]);
+    }, [isOpen, tableName, dbSettings, autoStart, mode, isCollectingPages, t]);
 
     // Handle Pause/Resume
     const handleTogglePause = async () => {
@@ -404,6 +424,15 @@ export default function ExistingTableScrapeModal({
     };
 
     const handleCloseModal = () => {
+        if (isCollectingPages) {
+            const confirmClose = window.confirm(
+                t('existingTableScrape.cancelConfirm'),
+            );
+            if (!confirmClose) return;
+            onCancelCollection?.();
+            onClose();
+            return;
+        }
         if (status === 'running' || status === 'paused') {
             const confirmClose = window.confirm(
                 t('existingTableScrape.cancelConfirm'),
@@ -419,6 +448,18 @@ export default function ExistingTableScrapeModal({
     };
 
     if (!isOpen) return null;
+
+    const displayTotalPages = isCollectingPages
+        ? pagesProgress?.scrapedPages || 1
+        : stats.totalPages || 1;
+    const displayTotalCards = isCollectingPages
+        ? pagesProgress?.totalItems || 0
+        : stats.totalCards;
+    const displayCompletedCount = isCollectingPages ? 0 : stats.completedCount;
+    const displayPendingCount = isCollectingPages
+        ? pagesProgress?.totalItems || 0
+        : stats.pendingCount;
+    const displayLogs = [...collectionLogs, ...logs];
 
     const percent =
         progress.total > 0
@@ -490,8 +531,14 @@ export default function ExistingTableScrapeModal({
                                 {t('existingTableScrape.totalCards')}
                             </span>
                             <span className="text-lg font-mono font-bold text-slate-200 mt-1">
-                                {stats.totalCards}
+                                {displayTotalPages} / {displayTotalCards}
                             </span>
+                            {isCollectingPages && pagesProgress?.plannedPages > 0 && (
+                                <span className="text-[10px] font-mono text-cyan-400 mt-0.5">
+                                    ({pagesProgress.scrapedPages} / {pagesProgress.plannedPages}{' '}
+                                    {t('existingTableScrape.pagesShort')})
+                                </span>
+                            )}
                         </div>
 
                         <div className="bg-slate-950/50 border border-emerald-500/20 rounded-2xl p-3 flex flex-col">
@@ -499,7 +546,7 @@ export default function ExistingTableScrapeModal({
                                 {t('existingTableScrape.alreadyScraped')}
                             </span>
                             <span className="text-lg font-mono font-bold text-emerald-400 mt-1">
-                                {stats.completedCount}
+                                {displayCompletedCount}
                             </span>
                         </div>
 
@@ -508,7 +555,7 @@ export default function ExistingTableScrapeModal({
                                 {t('existingTableScrape.remaining')}
                             </span>
                             <span className="text-lg font-mono font-bold text-amber-400 mt-1">
-                                {stats.pendingCount}
+                                {displayPendingCount}
                             </span>
                         </div>
 
@@ -517,7 +564,7 @@ export default function ExistingTableScrapeModal({
                                 {t('existingTableScrape.fullyFinished')}
                             </span>
                             <span className="text-sm font-mono font-bold mt-1 flex items-center gap-1.5">
-                                {stats.isFullyFinished ? (
+                                {stats.isFullyFinished && !isCollectingPages ? (
                                     <span className="text-emerald-400">
                                         ✅ {t('existingTableScrape.yes')}
                                     </span>
@@ -535,35 +582,40 @@ export default function ExistingTableScrapeModal({
                         <div className="flex justify-between items-center text-xs font-mono">
                             <div className="flex items-center gap-2">
                                 <span className="text-slate-400">Статус:</span>
-                                {status === 'idle' && (
+                                {isCollectingPages && (
+                                    <span className="text-cyan-400 font-bold animate-pulse">
+                                        {t('existingTableScrape.statusCollecting')}
+                                    </span>
+                                )}
+                                {!isCollectingPages && status === 'idle' && (
                                     <span className="text-slate-400 font-bold">Очікування запуску</span>
                                 )}
-                                {status === 'starting' && (
+                                {!isCollectingPages && status === 'starting' && (
                                     <span className="text-cyan-400 font-bold animate-pulse">
                                         {t('existingTableScrape.statusPreparing')}
                                     </span>
                                 )}
-                                {status === 'running' && (
+                                {!isCollectingPages && status === 'running' && (
                                     <span className="text-indigo-400 font-bold animate-pulse">
                                         {t('existingTableScrape.statusScanning')}
                                     </span>
                                 )}
-                                {status === 'paused' && (
+                                {!isCollectingPages && status === 'paused' && (
                                     <span className="text-amber-400 font-bold">
                                         {t('existingTableScrape.statusPaused')}
                                     </span>
                                 )}
-                                {status === 'finished' && (
+                                {!isCollectingPages && status === 'finished' && (
                                     <span className="text-emerald-400 font-bold">
                                         {t('existingTableScrape.statusComplete')}
                                     </span>
                                 )}
-                                {status === 'cancelled' && (
+                                {!isCollectingPages && status === 'cancelled' && (
                                     <span className="text-rose-400 font-bold">
                                         {t('existingTableScrape.statusCancelled')}
                                     </span>
                                 )}
-                                {status === 'error' && (
+                                {!isCollectingPages && status === 'error' && (
                                     <span className="text-red-400 font-bold">
                                         {t('existingTableScrape.statusFailed')}
                                     </span>
@@ -571,14 +623,16 @@ export default function ExistingTableScrapeModal({
                             </div>
 
                             <span className="font-bold text-slate-300">
-                                {progress.current} / {progress.total} ({percent}%)
+                                {isCollectingPages
+                                    ? `${pagesProgress?.scrapedPages || 1} / ${pagesProgress?.plannedPages || '?'}`
+                                    : `${progress.current} / ${progress.total} (${percent}%)`}
                             </span>
                         </div>
 
                         <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden border border-slate-800 p-0.5">
                             <div
                                 className="bg-linear-to-r from-cyan-500 to-indigo-600 h-full rounded-full transition-all duration-300"
-                                style={{ width: `${percent}%` }}
+                                style={{ width: `${isCollectingPages ? 0 : percent}%` }}
                             ></div>
                         </div>
                     </div>
@@ -587,11 +641,11 @@ export default function ExistingTableScrapeModal({
                     <div className="space-y-1.5">
                         <div className="flex justify-between items-center text-[11px] font-mono text-slate-500 px-1">
                             <span>ЖУРНАЛ СКАЧУВАННЯ (log_activ_table.txt / .json):</span>
-                            <span>{logs.length} записів</span>
+                            <span>{displayLogs.length} записів</span>
                         </div>
 
                         <div className="bg-slate-950 border border-slate-800/80 rounded-2xl p-4 h-56 overflow-y-auto font-mono text-xs space-y-1 shadow-inner select-text">
-                            {logs.map((log, index) => (
+                            {displayLogs.map((log, index) => (
                                 <div
                                     key={index}
                                     className={`leading-relaxed break-all ${
@@ -625,7 +679,16 @@ export default function ExistingTableScrapeModal({
                     </div>
 
                     <div className="flex items-center gap-2.5">
-                        {status === 'idle' && (
+                        {isCollectingPages && (
+                            <button
+                                onClick={() => onCancelCollection?.()}
+                                className="bg-rose-950/60 hover:bg-rose-900/60 text-rose-300 font-mono text-xs font-bold px-4 py-2.5 rounded-xl border border-rose-500/40 transition-all cursor-pointer"
+                            >
+                                ⏹ {t('existingTableScrape.cancel')}
+                            </button>
+                        )}
+
+                        {!isCollectingPages && status === 'idle' && (
                             <button
                                 onClick={handleStartJob}
                                 className="bg-linear-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-slate-950 font-bold font-mono text-xs px-5 py-2.5 rounded-xl shadow-lg transition-all cursor-pointer"
@@ -634,7 +697,7 @@ export default function ExistingTableScrapeModal({
                             </button>
                         )}
 
-                        {(status === 'running' || status === 'paused') && (
+                        {!isCollectingPages && (status === 'running' || status === 'paused') && (
                             <>
                                 <button
                                     onClick={handleTogglePause}
@@ -654,9 +717,10 @@ export default function ExistingTableScrapeModal({
                             </>
                         )}
 
-                        {(status === 'finished' ||
-                            status === 'cancelled' ||
-                            status === 'error') && (
+                        {!isCollectingPages &&
+                            (status === 'finished' ||
+                                status === 'cancelled' ||
+                                status === 'error') && (
                             <>
                                 {!stats.isFullyFinished && (
                                     <button

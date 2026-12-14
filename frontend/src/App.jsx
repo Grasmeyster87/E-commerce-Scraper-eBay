@@ -108,7 +108,7 @@ function App() {
     });
 
     // Scraper automation configs
-    const [scrapeAllPages, setScrapeAllPages] = useState(false);
+    const [scrapeAllPages, setScrapeAllPages] = useState(true);
     const [maxScrapePages, setMaxScrapePages] = useState(0);
     const [itemsPerPageSelection, setItemsPerPageSelection] = useState(60);
 
@@ -135,6 +135,7 @@ function App() {
      */
     const autoScrapeRef = useRef(scrapeAllPages);
     const maxPagesRef = useRef(maxScrapePages);
+    const stopMultiPageRef = useRef(false);
     const scrapeProductPagesRef = useRef(scrapeProductPages);
     const saveProductHtmlRef = useRef(saveProductHtml);
     const saveProductMediaRef = useRef(saveProductMedia);
@@ -268,23 +269,29 @@ function App() {
     /**
      * Core Scraping Orchestration Function.
      * Communicates with backend Puppeteer service to execute initial search or fetch next pages.
-     * * @param {string} action - Scraper command ('search' | 'next')
-     * @param {boolean} isAutoCall - Indicates if the invocation is part of an automated loop
-     * @param {string|null} overrideTable - Direct string payload to bypass React state stale closure
+     * When multi-page search and product scraping are both active, collects all requested search pages first,
+     * then starts detailed product page scraping for every accumulated card.
+     * @param {string} action - Scraper command ('search' | 'next')
      */
-    const handleScrape = async (
-        action = 'search',
-        isAutoCall = false,
-        overrideTable = null,
-    ) => {
+    const handleScrape = async (action = 'search') => {
         const trimmedQuery = query.trim();
         if (!trimmedQuery && action === 'search')
             return alert(t('app.queryAlert'));
-        if (!isAutoCall) setLoading(true);
 
-        // Fallback to override parameter to ensure the recursive step uses the correct sequential table
-        const currentTableName = overrideTable || activeTable;
+        setLoading(true);
+        if (action === 'search') {
+            stopMultiPageRef.current = false;
+        }
+
         const detectedMode = detectSearchMode(trimmedQuery);
+        const waitWithCancel = async (ms) => {
+            const step = 250;
+            let elapsed = 0;
+            while (elapsed < ms && !stopMultiPageRef.current) {
+                await new Promise((r) => setTimeout(r, Math.min(step, ms - elapsed)));
+                elapsed += step;
+            }
+        };
 
         try {
             const response = await axios.post(`${backendUrl}/api/scrape`, {
@@ -294,7 +301,7 @@ function App() {
                 action,
                 itemsPerPage: itemsPerPageSelection,
                 dbSettings,
-                activeTable: currentTableName,
+                activeTable,
                 pageDelays: pageDelaysRef.current,
                 currentPage: pagination.currentPage,
                 scrapeProductPages: scrapeProductPagesRef.current,
@@ -309,60 +316,233 @@ function App() {
                 throw new Error(response.data.error || 'Server error');
 
             const newTableName = response.data.tableName;
+            const firstData = response.data.data || [];
+            const firstPagination = response.data.pagination || {
+                currentPage: 1,
+                totalPages: 1,
+                itemsPerPage: itemsPerPageSelection,
+            };
+
+            if (action === 'search' && !newTableName) {
+                setActiveTable('');
+                setResults([]);
+                setPagination(firstPagination);
+                setAutoScraping(false);
+                return;
+            }
 
             if (action === 'search') {
                 setActiveTable(newTableName);
-                setResults(response.data.data); // Reset state array on new search instance
+                setResults(firstData);
                 setFrontendPage(1);
             } else {
-                // Accumulate next page data seamlessly into the single historical session array
-                setResults((prev) => [...prev, ...response.data.data]);
+                setResults((prev) => [...prev, ...firstData]);
             }
 
-            setPagination(response.data.pagination);
+            setPagination(firstPagination);
 
-            // Якщо увімкнено скрапінг сторінок товарів — запускаємо інтерактивне вікно зі зразка ExistingTableScrapeModal
-            if (
-                scrapeProductPagesRef.current &&
-                response.data.data &&
-                response.data.data.length > 0 &&
-                !isAutoCall
-            ) {
+            // Manual single next-page step
+            if (action !== 'search') {
+                if (scrapeProductPagesRef.current && firstData.length > 0) {
+                    setScrapeModalConfig({
+                        isOpen: true,
+                        tableName: newTableName || activeTable,
+                        autoStart: true,
+                        mode: 'existing',
+                        isCollectingPages: false,
+                        pagesProgress: {
+                            scrapedPages: firstPagination.currentPage || 1,
+                            plannedPages: firstPagination.currentPage || 1,
+                            totalItems: (results?.length || 0) + firstData.length,
+                        },
+                        collectionLogs: [],
+                    });
+                }
+                return;
+            }
+
+            const computeTargetLimit = (pg) => {
+                const availTotal = pg?.totalPages || pg?.currentPage || 1;
+                if (autoScrapeRef.current) return availTotal;
+                const bounded = Math.max(1, maxPagesRef.current || 1);
+                return Math.min(bounded, availTotal);
+            };
+
+            let targetPagesLimit = computeTargetLimit(firstPagination);
+            const isMultiPageEnabled =
+                autoScrapeRef.current || (maxPagesRef.current || 1) > 1;
+            const willContinuePages =
+                !stopMultiPageRef.current &&
+                isMultiPageEnabled &&
+                (firstPagination.currentPage || 1) < targetPagesLimit;
+
+            let scrapedPagesCount = 1;
+            let accumulatedItemsCount = firstData.length;
+
+            if (scrapeProductPagesRef.current && firstData.length > 0) {
+                const initialLogs = willContinuePages
+                    ? [
+                          {
+                              type: 'info',
+                              text: t('existingTableScrape.logNewSearchStarted', {
+                                  tableName: newTableName,
+                              }),
+                          },
+                          {
+                              type: 'info',
+                              text: t('existingTableScrape.logPageCollected', {
+                                  page: 1,
+                                  totalPages: targetPagesLimit,
+                                  added: firstData.length,
+                                  totalItems: accumulatedItemsCount,
+                              }),
+                          },
+                      ]
+                    : [];
+
                 setScrapeModalConfig({
                     isOpen: true,
                     tableName: newTableName,
-                    autoStart: true,
-                    mode: action === 'search' ? 'new_search' : 'existing',
+                    autoStart: !willContinuePages,
+                    mode: 'new_search',
+                    isCollectingPages: willContinuePages,
+                    pagesProgress: {
+                        scrapedPages: 1,
+                        plannedPages: targetPagesLimit,
+                        totalItems: accumulatedItemsCount,
+                    },
+                    collectionLogs: initialLogs,
                 });
             }
 
-            // Automated multi-page sequence validation
-            if (
-                autoScrapeRef.current &&
-                response.data.pagination.currentPage <
-                    response.data.pagination.totalPages
-            ) {
-                if (
-                    !maxPagesRef.current ||
-                    response.data.pagination.currentPage < maxPagesRef.current
-                ) {
-                    setAutoScraping(true);
+            if (willContinuePages) {
+                setAutoScraping(true);
+                let latestPagination = firstPagination;
 
-                    // Recursive call with direct tableName pass to eliminate async state scoping bugs
-                    setTimeout(
-                        () => handleScrape('next', true, newTableName),
-                        3000,
-                    );
-                    return;
+                while (
+                    !stopMultiPageRef.current &&
+                    (latestPagination.currentPage || 1) <
+                        computeTargetLimit(latestPagination)
+                ) {
+                    await waitWithCancel(3000);
+                    if (stopMultiPageRef.current) break;
+
+                    try {
+                        const nextRes = await axios.post(`${backendUrl}/api/scrape`, {
+                            query: trimmedQuery,
+                            searchMode: detectedMode,
+                            saveDebugHtml,
+                            action: 'next',
+                            itemsPerPage: itemsPerPageSelection,
+                            dbSettings,
+                            activeTable: newTableName,
+                            pageDelays: pageDelaysRef.current,
+                            currentPage: latestPagination.currentPage,
+                            scrapeProductPages: scrapeProductPagesRef.current,
+                            saveProductHtml: saveProductHtmlRef.current,
+                            saveProductMedia: saveProductMediaRef.current,
+                            scrapeWithoutGB: scrapeWithoutGBRef.current,
+                            scrapeWithGBFP: scrapeWithGBFPref.current,
+                            deferProductScraping: scrapeProductPagesRef.current,
+                        });
+
+                        if (!nextRes.data.success) {
+                            throw new Error(nextRes.data.error || 'Server error');
+                        }
+
+                        const nextData = nextRes.data.data || [];
+                        latestPagination = nextRes.data.pagination || {
+                            ...latestPagination,
+                            currentPage: (latestPagination.currentPage || 1) + 1,
+                        };
+                        scrapedPagesCount += 1;
+                        accumulatedItemsCount += nextData.length;
+                        targetPagesLimit = computeTargetLimit(latestPagination);
+
+                        if (nextData.length > 0) {
+                            setResults((prev) => [...prev, ...nextData]);
+                        }
+                        setPagination(latestPagination);
+
+                        if (scrapeProductPagesRef.current) {
+                            setScrapeModalConfig((prev) => ({
+                                ...prev,
+                                pagesProgress: {
+                                    scrapedPages: scrapedPagesCount,
+                                    plannedPages: targetPagesLimit,
+                                    totalItems: accumulatedItemsCount,
+                                },
+                                collectionLogs: [
+                                    ...(prev.collectionLogs || []),
+                                    {
+                                        type: nextData.length > 0 ? 'info' : 'warning',
+                                        text: t('existingTableScrape.logPageCollected', {
+                                            page: scrapedPagesCount,
+                                            totalPages: targetPagesLimit,
+                                            added: nextData.length,
+                                            totalItems: accumulatedItemsCount,
+                                        }),
+                                    },
+                                ],
+                            }));
+                        }
+
+                        if (nextData.length === 0) {
+                            break;
+                        }
+                    } catch (pageErr) {
+                        console.error('Multi-page scraping step failure:', pageErr);
+                        if (scrapeProductPagesRef.current) {
+                            setScrapeModalConfig((prev) => ({
+                                ...prev,
+                                collectionLogs: [
+                                    ...(prev.collectionLogs || []),
+                                    {
+                                        type: 'warning',
+                                        text: t('existingTableScrape.serverError', {
+                                            message: pageErr.message,
+                                        }),
+                                    },
+                                ],
+                            }));
+                        }
+                        break;
+                    }
                 }
+
+                setAutoScraping(false);
+
+                if (scrapeProductPagesRef.current) {
+                    const wasCancelled = stopMultiPageRef.current;
+                    setScrapeModalConfig((prev) => ({
+                        ...prev,
+                        isCollectingPages: false,
+                        autoStart: !wasCancelled,
+                        pagesProgress: {
+                            scrapedPages: scrapedPagesCount,
+                            plannedPages: scrapedPagesCount,
+                            totalItems: accumulatedItemsCount,
+                        },
+                        collectionLogs: wasCancelled
+                            ? [
+                                  ...(prev.collectionLogs || []),
+                                  {
+                                      type: 'warning',
+                                      text: t('existingTableScrape.logCollectionStopped'),
+                                  },
+                              ]
+                            : prev.collectionLogs,
+                    }));
+                }
+            } else {
+                setAutoScraping(false);
             }
-            setAutoScraping(false);
         } catch (error) {
             console.error('Scraping handler failure:', error);
             setAutoScraping(false);
-            if (!isAutoCall) alert(t('app.errorOccurred', { error: error.message }));
+            alert(t('app.errorOccurred', { error: error.message }));
         } finally {
-            if (!isAutoCall) setLoading(false);
+            setLoading(false);
             fetchAvailableTables();
         }
     };
@@ -386,8 +566,16 @@ function App() {
             setAvailableTables((prev) =>
                 prev.filter((t) => t.name !== activeTable),
             );
+            if (scrapeModalConfig.isOpen && scrapeModalConfig.tableName === activeTable) {
+                setScrapeModalConfig((prev) => ({
+                    ...prev,
+                    isOpen: false,
+                    isCollectingPages: false,
+                }));
+            }
             setActiveTable(''); // Скидаємо активну таблицю
             setResults([]); // Очищуємо результати на екрані
+            setPagination({ currentPage: 1, totalPages: 1, itemsPerPage: itemsPerPageSelection });
             alert(t('app.deleteTableSuccess'));
         } catch (error) {
             console.error('Error deleting table:', error);
@@ -416,6 +604,9 @@ function App() {
         tableName: '',
         autoStart: false,
         mode: 'existing',
+        isCollectingPages: false,
+        pagesProgress: { scrapedPages: 0, plannedPages: 0, totalItems: 0 },
+        collectionLogs: [],
     });
 
     const handleOpenScrapeExistingTable = () => {
@@ -428,6 +619,9 @@ function App() {
             tableName: activeTable,
             autoStart: false,
             mode: 'existing',
+            isCollectingPages: false,
+            pagesProgress: { scrapedPages: 0, plannedPages: 0, totalItems: 0 },
+            collectionLogs: [],
         });
     };
 
@@ -909,14 +1103,19 @@ function App() {
                                         {t('app.autoScraping', {
                                             current: pagination.currentPage + 1,
                                             max:
-                                                maxScrapePages ||
-                                                pagination.totalPages,
+                                                maxScrapePages > 0
+                                                    ? Math.min(
+                                                          maxScrapePages,
+                                                          pagination.totalPages ||
+                                                              maxScrapePages,
+                                                      )
+                                                    : pagination.totalPages,
                                         })}
                                     </span>
                                 </div>
                                 <button
                                     onClick={() => {
-                                        setScrapeAllPages(false);
+                                        stopMultiPageRef.current = true;
                                         setAutoScraping(false);
                                     }}
                                     className="bg-red-600 hover:bg-red-500 text-white px-4 py-1.5 rounded-lg text-xs font-bold transition-colors"
@@ -989,13 +1188,24 @@ function App() {
             <ExistingTableScrapeModal
                 isOpen={scrapeModalConfig.isOpen}
                 onClose={() => {
-                    setScrapeModalConfig((prev) => ({ ...prev, isOpen: false }));
+                    stopMultiPageRef.current = true;
+                    setScrapeModalConfig((prev) => ({
+                        ...prev,
+                        isOpen: false,
+                        isCollectingPages: false,
+                    }));
                     fetchAvailableTables();
+                }}
+                onCancelCollection={() => {
+                    stopMultiPageRef.current = true;
                 }}
                 tableName={scrapeModalConfig.tableName || activeTable}
                 dbSettings={dbSettings}
                 autoStart={scrapeModalConfig.autoStart}
                 mode={scrapeModalConfig.mode}
+                isCollectingPages={scrapeModalConfig.isCollectingPages}
+                pagesProgress={scrapeModalConfig.pagesProgress}
+                collectionLogs={scrapeModalConfig.collectionLogs}
                 options={{
                     saveProductHtml,
                     saveProductMedia,

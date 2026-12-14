@@ -5,6 +5,7 @@ import { exec } from 'child_process';
 import { fileURLToPath } from 'url';
 import { ProductParser } from './productParser.js';
 import { DBService } from '../utils/dbService.js';
+import { SettingsDBService } from '../utils/settingsDbService.js';
 import { BrowserService } from './browser.js';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -317,6 +318,8 @@ export class ProductScraperService {
         const completedCount = completedCardIds.size;
         const pendingCount = Math.max(0, totalCards - completedCount);
         const isFullyFinished = totalCards > 0 && completedCount >= totalCards;
+        const meta = await SettingsDBService.getTableMetadata(tableName).catch(() => null);
+        const totalPages = meta?.pagesCount || Math.max(1, Math.ceil(totalCards / (meta?.itemsPerPage || 60)));
 
         let recentLogs = [];
         const txtLogPath = path.join(tableFolder, 'log_activ_table.txt');
@@ -333,6 +336,7 @@ export class ProductScraperService {
             folderPath: tableFolder,
             folderExists,
             totalCards,
+            totalPages,
             completedCount,
             pendingCount,
             isFullyFinished,
@@ -406,6 +410,8 @@ export class ProductScraperService {
 
             // Знаходимо картки, які ще не були успішно скраплені
             const pendingCards = cards.filter((c) => !completedCardIds.has(String(c.id)));
+            const meta = await SettingsDBService.getTableMetadata(tableName).catch(() => null);
+            const totalPages = meta?.pagesCount || Math.max(1, Math.ceil(cards.length / (meta?.itemsPerPage || 60)));
 
             sendEvent({
                 type: 'init',
@@ -414,6 +420,7 @@ export class ProductScraperService {
                 tableFolder,
                 folderExists: !isFolderNewlyCreated,
                 totalCards: cards.length,
+                totalPages,
                 completedCount: completedCardIds.size,
                 pendingCount: pendingCards.length,
                 isFullyFinished: cards.length > 0 && completedCardIds.size >= cards.length,
@@ -559,7 +566,7 @@ export class ProductScraperService {
                     // 2. Парсинг опису
                     const descriptionData = await ProductParser.parseDescription(productPage);
 
-                    if (job.isCancelled) break;
+                    if (job.isCancelled || job.tableDeleted) break;
 
                     // 3. Збереження HTML та медіа
                     let htmlFilePath = null;
@@ -685,6 +692,7 @@ export class ProductScraperService {
                         status: 'completed',
                     });
                 } catch (itemErr) {
+                    if (job.tableDeleted) break;
                     console.error(`❌ Помилка скрапінгу товару ${card.url}:`, itemErr.message);
 
                     this.updateItemLog(tableFolder, logData, {
@@ -715,6 +723,8 @@ export class ProductScraperService {
                     }
                 }
 
+                if (job.isCancelled || job.tableDeleted) break;
+
                 // Затримка між товарами
                 const delayMs = Array.isArray(pageDelays) && pageDelays.length > 0 ? pageDelays[0] : 1500;
                 await delay(delayMs);
@@ -726,12 +736,17 @@ export class ProductScraperService {
                 : logData.isFullyFinished
                   ? 'completed'
                   : 'interrupted';
-            this.updateItemLog(tableFolder, logData, {});
+
+            if (!job.tableDeleted && fs.existsSync(tableFolder)) {
+                this.updateItemLog(tableFolder, logData, {});
+            }
 
             const finishMsg = job.isCancelled
                 ? `[СКАСОВАНО] Завдання зупинено користувачем. Збережено: ${completedCardIds.size}/${cards.length}.`
                 : `[СЕСІЯ ЗАВЕРШЕНА] Опрацьовано: ${completedCardIds.size}/${cards.length}. Повний скрапінг: ${logData.isFullyFinished ? 'ТАК' : 'НІ'}`;
-            this.appendTxtLog(tableFolder, finishMsg);
+            if (!job.tableDeleted && fs.existsSync(tableFolder)) {
+                this.appendTxtLog(tableFolder, finishMsg);
+            }
 
             job.isDone = true;
             sendEvent({

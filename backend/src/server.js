@@ -1,5 +1,7 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
 import 'dotenv/config';
 import { runEbayScraper } from './scraperService.js';
 import { FileHandler } from './utils/fileHandler.js';
@@ -100,6 +102,25 @@ app.post('/api/scrape', async (req, res) => {
         // Save cards to SQLite (they are appended to the same table)
         if (processedCards.length > 0) {
             await DBService.insertCards(dbSettings, tableName, processedCards);
+
+            if (action === 'search') {
+                await SettingsDBService.setTableMetadata(
+                    tableName,
+                    result.pagination?.currentPage || 1,
+                    itemsPerPage || 60,
+                ).catch(() => {});
+            } else {
+                const prevMeta = await SettingsDBService.getTableMetadata(tableName).catch(() => null);
+                const nextPagesCount = Math.max(
+                    (prevMeta?.pagesCount || 1) + 1,
+                    result.pagination?.currentPage || 1,
+                );
+                await SettingsDBService.setTableMetadata(
+                    tableName,
+                    nextPagesCount,
+                    prevMeta?.itemsPerPage || itemsPerPage || 60,
+                ).catch(() => {});
+            }
         }
 
         // Скрапінг сторінок кожного товару (якщо опція увімкнена і не передана для інтерактивного модального вікна)
@@ -278,9 +299,12 @@ app.delete('/api/tables/:tableName', async (req, res) => {
     }
 
     // Скасовуємо активні фонові завдання для цієї таблиці перед її видаленням
+    const activeJobPromises = [];
     Object.values(ProductScraperService.jobs).forEach((job) => {
         if (job && job.tableName === tableName && !job.isDone) {
             job.isCancelled = true;
+            job.tableDeleted = true;
+            if (job.donePromise) activeJobPromises.push(job.donePromise);
             console.log(`🛑 Скасовано активне завдання скрапінгу ${job.id} через видалення таблиці ${tableName}`);
         }
     });
@@ -290,6 +314,13 @@ app.delete('/api/tables/:tableName', async (req, res) => {
         }
     });
 
+    if (activeJobPromises.length > 0) {
+        await Promise.race([
+            Promise.allSettled(activeJobPromises),
+            new Promise((resolve) => setTimeout(resolve, 4000)),
+        ]);
+    }
+
     let db = null;
     try {
         // We use the correct methods of your DBService
@@ -298,8 +329,33 @@ app.delete('/api/tables/:tableName', async (req, res) => {
         await DBService.run(db, `DROP TABLE IF EXISTS "${tableName}_goods"`);
         await DBService.run(db, `DROP TABLE IF EXISTS "${tableName}_товари"`);
 
+        await SettingsDBService.deleteTableMetadata(tableName).catch(() => {});
+
+        // Видаляємо папку зі збереженими файлами таблиці, якщо вона існує
+        const dbDir = path.dirname(DBService.getDbPath(dbSettings));
+        const foldersToRemove = [
+            path.join(dbDir, `${tableName}_goods`),
+            path.join(dbDir, `${tableName}_товари`),
+        ];
+        const deletedFolders = [];
+        for (const folderPath of foldersToRemove) {
+            if (fs.existsSync(folderPath)) {
+                try {
+                    fs.rmSync(folderPath, { recursive: true, force: true });
+                    deletedFolders.push(folderPath);
+                    console.log(`🗑️ Deleted table assets folder: ${folderPath}`);
+                } catch (rmErr) {
+                    console.warn(`⚠️ Failed to delete folder ${folderPath}:`, rmErr.message);
+                }
+            }
+        }
+
         console.log(`🗑️ Table dropped from database: ${tableName} (and "${tableName}_goods")`);
-        res.json({ success: true, message: `Table ${tableName} successfully deleted.` });
+        res.json({
+            success: true,
+            message: `Table ${tableName} successfully deleted.`,
+            deletedFolders,
+        });
     } catch (error) {
         console.error(`❌ Error deleting table ${tableName}:`, error);
         res.status(500).json({ error: error.message });
@@ -426,13 +482,18 @@ app.post('/api/scrape-existing/start', async (req, res) => {
     };
 
     // Run job in background
-    ProductScraperService.runExistingTableJob(jobId, tableName, dbSettings, {
-        saveProductHtml,
-        saveProductMedia,
-        pageDelays,
-        scrapeWithoutGB,
-        scrapeWithGBFP,
-    }).catch(console.error);
+    ProductScraperService.jobs[jobId].donePromise = ProductScraperService.runExistingTableJob(
+        jobId,
+        tableName,
+        dbSettings,
+        {
+            saveProductHtml,
+            saveProductMedia,
+            pageDelays,
+            scrapeWithoutGB,
+            scrapeWithGBFP,
+        },
+    ).catch(console.error);
 
     res.json({ success: true, jobId });
 });

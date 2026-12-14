@@ -59,6 +59,7 @@ export default function Sidebar({
     // Browser Profile Size state & actions
     const [profileSize, setProfileSize] = useState({ bytes: 0, formatted: '...' });
     const [isClearingProfile, setIsClearingProfile] = useState(false);
+    const [isMaxPagesFocused, setIsMaxPagesFocused] = useState(false);
 
     const fetchProfileSize = async () => {
         try {
@@ -199,9 +200,15 @@ export default function Sidebar({
                                     <input
                                         type="checkbox"
                                         checked={scrapeAllPages}
-                                        onChange={(e) =>
-                                            setScrapeAllPages(e.target.checked)
-                                        }
+                                        onChange={(e) => {
+                                            const checked = e.target.checked;
+                                            setScrapeAllPages(checked);
+                                            if (checked) {
+                                                setMaxScrapePages(0);
+                                            } else if (!maxScrapePages || maxScrapePages < 1) {
+                                                setMaxScrapePages(1);
+                                            }
+                                        }}
                                         className="w-4 h-4 shrink-0 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-indigo-500 cursor-pointer"
                                     />
                                 </div>
@@ -293,29 +300,57 @@ export default function Sidebar({
                             )}
 
                             {/* Bounded Target Execution */}
-                            {!scrapeAllPages && (
-                                <div className="animate-slideDown">
-                                    <label className="block text-[10px] text-slate-500 font-mono mb-1">
-                                        {t('sidebar.maxBoundedPages')}
-                                    </label>
+                            <div>
+                                <label className="block text-[10px] text-slate-500 font-mono mb-1">
+                                    {t('sidebar.maxBoundedPages')}
+                                </label>
+                                <div className="relative">
                                     <input
                                         type="number"
                                         min={1}
                                         max={100}
-                                        value={maxScrapePages}
-                                        onChange={(e) =>
-                                            setMaxScrapePages(
-                                                Math.max(
-                                                    1,
-                                                    parseInt(e.target.value) ||
-                                                        1,
-                                                ),
-                                            )
-                                        }
-                                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
+                                        value={maxScrapePages > 0 ? maxScrapePages : ''}
+                                        placeholder={isMaxPagesFocused ? '∞' : ''}
+                                        onFocus={() => setIsMaxPagesFocused(true)}
+                                        onBlur={() => {
+                                            setIsMaxPagesFocused(false);
+                                            if (!maxScrapePages || maxScrapePages < 1) {
+                                                setMaxScrapePages(0);
+                                                setScrapeAllPages(true);
+                                            }
+                                        }}
+                                        onChange={(e) => {
+                                            const raw = e.target.value;
+                                            if (raw === '') {
+                                                setMaxScrapePages(0);
+                                                setScrapeAllPages(true);
+                                                return;
+                                            }
+                                            const parsed = parseInt(raw, 10);
+                                            if (!isNaN(parsed) && parsed >= 1) {
+                                                setMaxScrapePages(Math.min(100, parsed));
+                                                setScrapeAllPages(false);
+                                            } else {
+                                                setMaxScrapePages(0);
+                                                setScrapeAllPages(true);
+                                            }
+                                        }}
+                                        className={`w-full bg-slate-950 border rounded-xl px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none transition-all ${
+                                            !scrapeAllPages && maxScrapePages > 0
+                                                ? 'border-lime-500/80 ring-2 ring-lime-500/30 shadow-[0_0_12px_rgba(132,204,22,0.25)] focus:border-lime-400'
+                                                : 'border-slate-800 focus:border-indigo-500'
+                                        }`}
                                     />
+                                    {(!maxScrapePages || maxScrapePages <= 0) && !isMaxPagesFocused && (
+                                        <span
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base leading-none font-mono text-slate-200"
+                                        >
+                                            ∞
+                                        </span>
+                                    )}
                                 </div>
-                            )}
+                            </div>
 
                             {/* Main Scraping Launch Button (~40% larger than controls below) */}
                             <div className="pt-1 pb-1">

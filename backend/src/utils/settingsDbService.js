@@ -47,7 +47,17 @@ export class SettingsDBService {
                     )
                 `);
 
-                // 3. Seed default layout mode if not initialized yet
+                // 3. Table for search table metadata (pagesCount, itemsPerPage)
+                db.run(`
+                    CREATE TABLE IF NOT EXISTS table_metadata (
+                        tableName TEXT PRIMARY KEY,
+                        pagesCount INTEGER DEFAULT 1,
+                        itemsPerPage INTEGER DEFAULT 60,
+                        updatedAt TEXT
+                    )
+                `);
+
+                // 4. Seed default layout mode if not initialized yet
                 db.run(`
                     INSERT OR IGNORE INTO visualizer_settings (key, value)
                     VALUES ('mode', 'structural_for_standart_date')
@@ -144,6 +154,70 @@ export class SettingsDBService {
                         }));
                         resolve(profiles);
                     }
+                },
+            );
+        });
+    }
+
+    /**
+     * Saves or updates page metadata for a scraped table.
+     */
+    static async setTableMetadata(tableName, pagesCount = 1, itemsPerPage = 60) {
+        if (!tableName) return;
+        const db = await this.connect();
+        return new Promise((resolve, reject) => {
+            db.run(
+                `
+                INSERT INTO table_metadata (tableName, pagesCount, itemsPerPage, updatedAt)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(tableName) DO UPDATE SET
+                    pagesCount = excluded.pagesCount,
+                    itemsPerPage = excluded.itemsPerPage,
+                    updatedAt = excluded.updatedAt
+                `,
+                [tableName, pagesCount, itemsPerPage, new Date().toISOString()],
+                (err) => {
+                    db.close();
+                    if (err) reject(err);
+                    else resolve();
+                },
+            );
+        });
+    }
+
+    /**
+     * Retrieves stored page metadata for a scraped table.
+     */
+    static async getTableMetadata(tableName) {
+        if (!tableName) return null;
+        const db = await this.connect();
+        return new Promise((resolve, reject) => {
+            db.get(
+                `SELECT tableName, pagesCount, itemsPerPage, updatedAt FROM table_metadata WHERE tableName = ?`,
+                [tableName],
+                (err, row) => {
+                    db.close();
+                    if (err) reject(err);
+                    else resolve(row || null);
+                },
+            );
+        });
+    }
+
+    /**
+     * Deletes stored metadata when a table is dropped.
+     */
+    static async deleteTableMetadata(tableName) {
+        if (!tableName) return;
+        const db = await this.connect();
+        return new Promise((resolve, reject) => {
+            db.run(
+                `DELETE FROM table_metadata WHERE tableName = ?`,
+                [tableName],
+                (err) => {
+                    db.close();
+                    if (err) reject(err);
+                    else resolve();
                 },
             );
         });
