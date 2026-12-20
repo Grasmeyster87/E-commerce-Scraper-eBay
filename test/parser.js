@@ -1,5 +1,5 @@
 /**
- * Утиліта для очищення тексту від прихованих символів та зайвих пробілів
+ * Utility for stripping hidden zero-width characters and collapsing extra whitespace.
  */
 export function cleanText(str) {
     if (!str) return '';
@@ -10,15 +10,15 @@ export function cleanText(str) {
 }
 
 /**
- * Клас для парсингу та аналізу HTML-структури сторінки товару eBay.
- * Містить готові методи витягування ключових полів, а також інструменти
- * для дослідження тегів і відладки власних алгоритмів.
+ * Parser class for analyzing the HTML structure of an eBay product page.
+ * Provides methods for extracting key fields as well as tag inspection tools
+ * for researching selectors and debugging custom parsing algorithms.
  */
 export class ProductParser {
     /**
-     * Основний метод: парсинг повної інформації про товар зі сторінки
-     * @param {Object} page - Інстанс сторінки Puppeteer
-     * @returns {Promise<Object>} Об'єкт з структурованими даними товару
+     * Primary method: parses full structured product details from a product page.
+     * @param {Object} page - Puppeteer page instance
+     * @returns {Promise<Object>} Structured product data object
      */
     static async parseProduct(page) {
         return await page.evaluate(() => {
@@ -30,7 +30,7 @@ export class ProductParser {
                     .trim();
             };
 
-            // 1. НАЗВА ТОВАРУ (TITLE)
+            // 1. PRODUCT TITLE
             const titleEl = 
                 document.querySelector('h1.x-item-title__mainTitle span.ux-textspans') ||
                 document.querySelector('h1.x-item-title__mainTitle') ||
@@ -38,7 +38,7 @@ export class ProductParser {
                 document.querySelector('h1');
             const title = clean(titleEl ? titleEl.textContent : '');
 
-            // 2. ЦІНА ТА ВАЛЮТА (PRICE)
+            // 2. PRICE AND CURRENCY
             const priceEl = 
                 document.querySelector('.x-price-primary .ux-textspans') ||
                 document.querySelector('.x-price-primary') ||
@@ -46,25 +46,25 @@ export class ProductParser {
                 document.querySelector('[itemprop="price"]');
             const price = clean(priceEl ? priceEl.textContent : '');
 
-            // Приблизна ціна у другій валюті (якщо є)
+            // Approximate price in secondary currency (if present)
             const approxPriceEl = document.querySelector('.x-price-approx .ux-textspans');
             const approxPrice = clean(approxPriceEl ? approxPriceEl.textContent : '');
 
-            // 3. СТАН ТОВАРУ (CONDITION)
+            // 3. ITEM CONDITION
             const conditionEl = 
                 document.querySelector('.x-item-condition-text .ux-textspans') ||
                 document.querySelector('.x-item-condition-value') ||
                 document.querySelector('[data-testid="x-item-condition"]');
             const condition = clean(conditionEl ? conditionEl.textContent : '');
 
-            // 4. НАЯВНІСТЬ / КІЛЬКІСТЬ (AVAILABILITY)
+            // 4. AVAILABILITY / QUANTITY
             const qtyEl = 
                 document.querySelector('.d-quantity__availability .ux-textspans') ||
                 document.querySelector('.d-quantity__availability') ||
                 document.querySelector('[data-testid="d-quantity__availability"]');
             const availability = clean(qtyEl ? qtyEl.textContent : '');
 
-            // 5. ДОСТАВКА (SHIPPING)
+            // 5. SHIPPING
             const shippingContainer = 
                 document.querySelector('.ux-labels-values--shipping') ||
                 document.querySelector('[data-testid="ux-labels-values--shipping"]');
@@ -80,13 +80,13 @@ export class ProductParser {
                 shipping = clean(altShipping ? altShipping.textContent : '');
             }
 
-            // 6. ПОВЕРНЕННЯ (RETURNS)
+            // 6. RETURNS
             const returnsEl = 
                 document.querySelector('.ux-labels-values--returns .ux-textspans') ||
                 document.querySelector('.ux-labels-values--returns');
             const returnsPolicy = clean(returnsEl ? returnsEl.textContent : '');
 
-            // 7. ПРОДАВЕЦЬ (SELLER)
+            // 7. SELLER
             const sellerNameEl = 
                 document.querySelector('.x-sellercard-atf__info__about-seller a span.ux-textspans') ||
                 document.querySelector('.x-sellercard-atf__info__about-seller a') ||
@@ -99,8 +99,8 @@ export class ProductParser {
             const positiveFeedbackEl = document.querySelector('.x-sellercard-atf__data-item .ux-textspans');
             const positiveFeedback = clean(positiveFeedbackEl ? positiveFeedbackEl.textContent : '');
 
-            // 8. ХАРАКТЕРИСТИКИ ТОВАРУ (ITEM SPECIFICS)
-            // Витягуємо всі пари "Назва характеристики -> Значення"
+            // 8. ITEM SPECIFICS
+            // Extract all "Attribute Name -> Value" pairs
             const itemSpecifics = {};
             const specificSections = document.querySelectorAll('.ux-layout-section-evo__col, .ux-labels-values--itemSpecifics, [data-testid="ux-layout-section-evo"]');
             
@@ -118,7 +118,7 @@ export class ProductParser {
                 });
             });
 
-            // 9. МЕДІА ТА ПОСИЛАННЯ З ГАЛЕРЕЇ ТОВАРУ
+            // 9. MEDIA AND LINKS FROM PRODUCT GALLERY
             const images = new Set();
             const galleryLinks = new Map();
             const gallerySelector = [
@@ -194,7 +194,7 @@ export class ProductParser {
                 });
             });
 
-            // Головне зображення
+            // Main product image
             const mainImg = 
                 document.querySelector('.ux-image-filmstrip-carousel-item img') ||
                 document.querySelector('.ux-image-carousel-item img') ||
@@ -205,18 +205,18 @@ export class ProductParser {
                 addGalleryLink(mainImg.src, 'image');
             }
 
-            // Резервний збір зображень для варіантів розмітки без розпізнаного контейнера галереї
+            // Fallback image collection when gallery container markup is unrecognized
             const carouselImgs = document.querySelectorAll('.ux-image-filmstrip-carousel-item img, .ux-image-carousel-item img');
             carouselImgs.forEach(img => {
                 const src = img.getAttribute('src') || img.getAttribute('data-src');
                 if (src && !src.includes('s-l64') && !src.includes('icon')) {
-                    // Збільшуємо роздільну здатність зображення за шаблоном eBay (s-l500 -> s-l1600)
+                    // Upgrade image resolution using eBay URL template (s-l500 -> s-l1600)
                     const highResSrc = src.replace(/s-l\d+\./, 's-l1600.');
                     images.add(highResSrc);
                 }
             });
 
-            // 10. КАТЕГОРІЇ (BREADCRUMBS)
+            // 10. CATEGORIES (BREADCRUMBS)
             const breadcrumbs = [];
             const bcElements = document.querySelectorAll('.breadcrumbs ul li a, nav.breadcrumbs a');
             bcElements.forEach(el => {
@@ -224,7 +224,7 @@ export class ProductParser {
                 if (text) breadcrumbs.push(text);
             });
 
-            // 11. ID ТОВАРУ (ITEM ID)
+            // 11. ITEM ID
             let itemId = '';
             const match = window.location.href.match(/\/itm\/(\d+)/);
             if (match) itemId = match[1];
@@ -253,15 +253,15 @@ export class ProductParser {
     }
 
     /**
-     * Парсинг опису товару від продавця (блок "Item description from the seller").
-     * Опис знаходиться всередині iframe#desc_ifr, тому потрібен окремий доступ через Frame API.
-     * Перед викликом необхідно прокрутити сторінку до блоку опису, щоб iframe завантажився (loading="lazy").
-     * @param {Object} page - Інстанс сторінки Puppeteer
-     * @returns {Promise<Object>} Об'єкт з текстом та HTML-вмістом опису
+     * Parses seller description ("Item description from the seller" block).
+     * The description lives inside iframe#desc_ifr, so it requires access via the Frame API.
+     * Scroll the description block into view before calling so the lazy-loaded iframe loads.
+     * @param {Object} page - Puppeteer page instance
+     * @returns {Promise<Object>} Object containing description text, HTML, and structured table data
      */
     static async parseDescription(page) {
         try {
-            // Прокручуємо до блоку опису, щоб iframe з lazy-loading завантажився
+            // Scroll to the description block so the lazy-loaded iframe starts loading
             await page.evaluate(() => {
                 const descBlock = document.querySelector('.d-item-description, [data-testid="d-item-description"]');
                 if (descBlock) {
@@ -269,10 +269,10 @@ export class ProductParser {
                 }
             });
 
-            // Даємо час на завантаження iframe після скролу
+            // Wait for the iframe to load after scrolling
             await new Promise(resolve => setTimeout(resolve, 3000));
 
-            // Знаходимо iframe з описом
+            // Locate the description iframe
             const frameHandle = await page.$('iframe#desc_ifr');
             if (!frameHandle) {
                 console.log('⚠️  iframe#desc_ifr не знайдено на сторінці.');
@@ -285,7 +285,7 @@ export class ProductParser {
                 return { text: '', html: '' };
             }
 
-            // Чекаємо завантаження body у iframe
+            // Wait for the iframe body to load
             await frame.waitForSelector('body', { timeout: 10000 }).catch(() => {});
 
             const description = await frame.evaluate(() => {
@@ -301,25 +301,25 @@ export class ProductParser {
                 };
 
                 /**
-                 * Рекурсивно обходить DOM-дерево і конвертує HTML-структуру
-                 * у форматований текст зі збереженням переносів рядків.
-                 * Блокові теги (p, div, br, h1-h6, li, tr) → \n
-                 * Інлайн-теги (span, a, b, i, strong, em) → без переносу
+                 * Recursively traverses the DOM tree and converts HTML structure
+                 * into formatted plain text while preserving line breaks.
+                 * Block tags (p, div, br, h1-h6, li, tr) -> \n
+                 * Inline tags (span, a, b, i, strong, em) -> no line break
                  */
                 function htmlToFormattedText(node) {
                     if (!node) return '';
 
-                    // Текстовий вузол — повертаємо текст як є
+                    // Text node — return text content as-is
                     if (node.nodeType === Node.TEXT_NODE) {
                         return node.textContent.replace(/[\u200B-\u200D\uFEFF]/g, '');
                     }
 
-                    // Пропускаємо приховані елементи, скрипти, стилі
+                    // Skip non-element nodes, scripts, styles, and noscript
                     if (node.nodeType !== Node.ELEMENT_NODE) return '';
                     const tag = node.tagName;
                     if (['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(tag)) return '';
 
-                    // Блокові теги які потребують переносу рядка
+                    // Block tags that introduce line breaks
                     const blockTags = new Set([
                         'P', 'DIV', 'BR', 'HR',
                         'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
@@ -332,21 +332,21 @@ export class ProductParser {
                     const isBlock = blockTags.has(tag);
                     let result = '';
 
-                    // BR — просто перенос без обходу дітей
+                    // BR — line break without child traversal
                     if (tag === 'BR') return '\n';
 
-                    // HR — горизонтальний розділювач
+                    // HR — horizontal divider
                     if (tag === 'HR') return '\n———\n';
 
-                    // Маркер для елементів списку
+                    // Bullet marker for list items
                     if (tag === 'LI') result += '• ';
 
-                    // Рекурсивно обходимо дочірні вузли
+                    // Recursively traverse child nodes
                     for (const child of node.childNodes) {
                         result += htmlToFormattedText(child);
                     }
 
-                    // Додаємо перенос після блокового тега
+                    // Wrap block elements with line breaks
                     if (isBlock && result.length > 0) {
                         result = '\n' + result.trimEnd() + '\n';
                     }
@@ -354,21 +354,21 @@ export class ProductParser {
                     return result;
                 }
 
-                // Отримуємо форматований текст
+                // Produce formatted plain text
                 let formattedText = htmlToFormattedText(body);
 
-                // Нормалізуємо: прибираємо зайві порожні рядки (більше 2 поспіль → 2)
+                // Normalize whitespace and collapse excessive blank lines (3+ -> 2)
                 formattedText = formattedText
-                    .replace(/[^\S\n]+/g, ' ')       // пробіли/табуляції (не \n) → один пробіл
-                    .replace(/\n{3,}/g, '\n\n')       // 3+ переносів → 2
-                    .replace(/^\n+/, '')               // прибрати переноси на початку
-                    .replace(/\n+$/, '')               // прибрати переноси в кінці
+                    .replace(/[^\S\n]+/g, ' ')       // spaces/tabs (not \n) -> single space
+                    .replace(/\n{3,}/g, '\n\n')       // 3+ newlines -> 2
+                    .replace(/^\n+/, '')               // trim leading newlines
+                    .replace(/\n+$/, '')               // trim trailing newlines
                     .trim();
 
-                // Витягуємо структуровані дані з опису (таблиці, списки, абзаци)
+                // Extract structured key/value pairs from description tables
                 const descriptionData = {};
 
-                // Таблиці специфікацій всередині опису
+                // Specification tables inside description
                 const tables = body.querySelectorAll('table');
                 tables.forEach((table, tIdx) => {
                     const rows = table.querySelectorAll('tr');
@@ -399,11 +399,11 @@ export class ProductParser {
     }
 
     /**
-     * Інструмент для відладки алгоритмів: декомпозиція тегів у дереві DOM
-     * Розкладає вказаний селектор або контейнер на ієрархічні токени тегів, класів та глибини.
+     * Debugging utility: decomposes DOM tags into a hierarchical tree.
+     * Breaks down the given selector/container into tag, class, and depth tokens.
      * @param {Object} page - Puppeteer page
-     * @param {string} containerSelector - Селектор блоку для аналізу (напр. 'h1', '.ux-layout-section-evo', '.x-price-primary')
-     * @param {number} maxDepth - Максимальна глибина обходу (за замовчуванням 5)
+     * @param {string} containerSelector - Selector to inspect (e.g., 'h1', '.ux-layout-section-evo', '.x-price-primary')
+     * @param {number} maxDepth - Maximum traversal depth (default 5)
      */
     static async inspectTagHierarchy(page, containerSelector, maxDepth = 5) {
         return await page.evaluate((selector, depthLimit) => {
@@ -419,7 +419,7 @@ export class ProductParser {
                 const tag = node.tagName ? node.tagName.toLowerCase() : '#text';
                 const classes = node.className && typeof node.className === 'string' ? node.className.trim() : '';
                 
-                // Текст кінцевих вузлів
+                // Direct text content of leaf nodes
                 const directText = Array.from(node.childNodes)
                     .filter(c => c.nodeType === Node.TEXT_NODE)
                     .map(c => c.textContent.trim())
@@ -456,10 +456,10 @@ export class ProductParser {
     }
 
     /**
-     * Пошук тегів за текстовим шаблоном (наприклад, знайти де знаходиться текст ціни або назви)
-     * Допомагає швидко знайти який саме тег містить потрібну інформацію.
+     * Searches for tags matching a text pattern (e.g., locating price or title elements).
+     * Helps quickly identify which element wraps target content.
      * @param {Object} page - Puppeteer page
-     * @param {string} keyword - Слово або фрагмент тексту для пошуку
+     * @param {string} keyword - Word or text fragment to search for
      */
     static async findTagsByText(page, keyword) {
         return await page.evaluate((textToFind) => {
@@ -481,7 +481,7 @@ export class ProductParser {
                         });
                     }
                 }
-                if (results.length >= 10) break; // обмежуємо до топ 10 результатів
+                if (results.length >= 10) break; // limit to top 10 matches
             }
 
             return results;

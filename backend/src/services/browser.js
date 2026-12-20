@@ -11,15 +11,14 @@ const __dirname = path.dirname(__filename);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Сервіс для керування браузером Chrome, профілем користувача та режимами скрапінгу (GUI / Headless).
+ * Service for managing the Chrome browser instance and user profile directory.
  */
 export class BrowserService {
-    static currentMode = null; // 'gui' | 'headless' | null
     static activeBrowser = null;
     static chromePid = null;
 
     /**
-     * Отримує абсолютний шлях до директорії browser_profile
+     * Returns the absolute path to the browser_profile directory (creates it if missing).
      */
     static getProfilePath() {
         const profilePath = path.resolve(__dirname, '../../browser_profile');
@@ -30,7 +29,7 @@ export class BrowserService {
     }
 
     /**
-     * Рекурсивно вираховує об'єм файлів у директорії в байтах
+     * Recursively calculates the total size of files in a directory in bytes.
      */
     static calculateDirectorySize(dirPath) {
         if (!fs.existsSync(dirPath)) return 0;
@@ -49,11 +48,11 @@ export class BrowserService {
                             totalSize += stats.size;
                         }
                     } catch {
-                        // Ігноруємо недоступні системні або тимчасові файли
+                        // Ignore inaccessible system or temporary files
                     }
                 }
             } catch {
-                // Ігноруємо помилки читання каталогу
+                // Ignore directory read errors
             }
         }
 
@@ -62,7 +61,7 @@ export class BrowserService {
     }
 
     /**
-     * Форматує кількість байтів у зручний формат (B, KB, MB, GB)
+     * Formats a byte count into a human-readable string (B, KB, MB, GB, TB).
      */
     static formatBytes(bytes, decimals = 2) {
         if (!bytes || bytes === 0) return '0 B';
@@ -74,7 +73,7 @@ export class BrowserService {
     }
 
     /**
-     * Повертає об'єм папки профілю браузера в байтах та форматованому рядку
+     * Returns the browser profile folder size in bytes and formatted string.
      */
     static getProfileSize() {
         const profilePath = this.getProfilePath();
@@ -84,7 +83,7 @@ export class BrowserService {
     }
 
     /**
-     * Перевіряє, чи відповідає порт віддаленого налагодження Chrome (9222) по HTTP.
+     * Checks whether Chrome's remote debugging port (9222) responds over HTTP.
      */
     static isPortActive(port = 9222) {
         return new Promise((resolve) => {
@@ -101,7 +100,7 @@ export class BrowserService {
     }
 
     /**
-     * Підключається до Chrome через Puppeteer з обмеженим таймаутом (щоб уникнути тривалого зависання сокета).
+     * Connects to Chrome via Puppeteer with a bounded timeout to avoid long socket hangs.
      */
     static async connectWithTimeout(port = 9222, timeoutMs = 2500) {
         const isReady = await this.isPortActive(port);
@@ -126,7 +125,7 @@ export class BrowserService {
     }
 
     /**
-     * Перевіряє через tasklist, чи належить PID процесу Google Chrome (chrome.exe).
+     * Checks via Windows tasklist whether the given PID belongs to Google Chrome (chrome.exe).
      */
     static isChromePid(pid) {
         if (!pid || isNaN(pid) || pid <= 0 || pid === process.pid) {
@@ -142,14 +141,14 @@ export class BrowserService {
     }
 
     /**
-     * Безпечно завершує процеси Chrome, що займають порт 9222.
-     * Спершу закриває браузер штатно через CDP (щоб зберегти cookies та зняти Lock профілю),
-     * і лише за потреби завершує підтверджені процеси chrome.exe (ніколи не процес Node.js).
+     * Safely terminates Chrome processes bound to port 9222.
+     * Closes Chrome gracefully via CDP first (preserving cookies and releasing profile locks),
+     * and only force-kills confirmed chrome.exe processes listening on the port (never Node.js).
      */
     static async killChromeProcesses(port = 9222) {
-        console.log(`🔧 [BrowserService] Завершення Chrome на порті ${port} (Server PID: ${process.pid})...`);
+        console.log(`🔧 [BrowserService] Stopping Chrome on port ${port} (Server PID: ${process.pid})...`);
 
-        // 1. Штатне закриття через активне CDP-підключення (якщо activeBrowser вже відключений — перепідключаємося)
+        // 1. Graceful shutdown via active CDP connection (reconnect if activeBrowser is disconnected)
         let browserClosedGracefully = false;
         try {
             let browserToClose =
@@ -166,20 +165,20 @@ export class BrowserService {
         } catch {}
         this.activeBrowser = null;
 
-        // Якщо браузер закривався штатно, чекаємо до 3.5 сек, поки Chrome збереже профіль і закриє HTTP CDP
+        // If closed gracefully, wait up to 3.5s for Chrome to flush the profile and release HTTP CDP
         if (browserClosedGracefully) {
             for (let i = 0; i < 14; i++) {
                 await delay(250);
                 const active = await this.isPortActive(port);
                 if (!active) {
-                    console.log('✅ [BrowserService] Chrome завершено штатно (cookies та профіль збережено).');
+                    console.log('✅ [BrowserService] Chrome closed gracefully (cookies and profile saved).');
                     await delay(300);
                     break;
                 }
             }
         }
 
-        // 2. Перевіряємо залишкові процеси chrome.exe на порту (тільки Local Address LISTENING, виключаючи Server PID)
+        // 2. Check for lingering chrome.exe processes (only Local Address LISTENING, excluding Server PID)
         const candidatePids = await new Promise((resolve) => {
             exec(`netstat -ano | findstr :${port}`, (err, stdout) => {
                 const pids = new Set();
@@ -190,7 +189,7 @@ export class BrowserService {
                     const lines = stdout.trim().split('\n');
                     for (const line of lines) {
                         const parts = line.trim().split(/\s+/);
-                        // Формат Windows netstat: Proto LocalAddress ForeignAddress State PID
+                        // Windows netstat format: Proto LocalAddress ForeignAddress State PID
                         if (parts.length >= 5) {
                             const localAddr = parts[1] || '';
                             const state = (parts[3] || '').toUpperCase();
@@ -220,7 +219,7 @@ export class BrowserService {
         }
 
         if (verifiedChromePids.length > 0) {
-            console.log(`🛑 [BrowserService] Примусове завершення процесів chrome.exe PID: ${verifiedChromePids.join(', ')}`);
+            console.log(`🛑 [BrowserService] Force-killing chrome.exe PID: ${verifiedChromePids.join(', ')}`);
             await Promise.all(
                 verifiedChromePids.map(
                     (pid) =>
@@ -236,12 +235,11 @@ export class BrowserService {
     }
 
     /**
-     * Очищає вміст папки профілю браузера
+     * Clears the contents of the browser profile directory.
      */
     static async clearProfile() {
-        console.log('🧹 Запуск процедури очищення папки профілю браузера...');
+        console.log('🧹 Starting browser profile cleanup...');
         await this.killChromeProcesses(9222);
-        this.currentMode = null;
         await delay(1200);
 
         const profilePath = this.getProfilePath();
@@ -252,7 +250,7 @@ export class BrowserService {
                 try {
                     fs.rmSync(fullPath, { recursive: true, force: true });
                 } catch (err) {
-                    console.warn(`⚠️ Не вдалося видалити ${fullPath}:`, err.message);
+                    console.warn(`⚠️ Failed to delete ${fullPath}:`, err.message);
                 }
             }
         } else {
@@ -260,12 +258,12 @@ export class BrowserService {
         }
 
         const updated = this.getProfileSize();
-        console.log(`✅ Профіль браузера успішно очищено. Новий розмір: ${updated.formatted}`);
+        console.log(`✅ Browser profile cleared successfully. New size: ${updated.formatted}`);
         return { success: true, ...updated };
     }
 
     /**
-     * Знаходить шлях до виконуваного файлу chrome.exe
+     * Resolves the executable path to chrome.exe.
      */
     static getChromePath() {
         const possiblePaths = [
@@ -281,14 +279,14 @@ export class BrowserService {
     }
 
     /**
-     * Запускає екземпляр Chrome з вказаними параметрами (GUI або Headless)
+     * Launches a standard Chrome instance with remote debugging enabled.
      */
-    static async launchChrome({ headless = false } = {}) {
+    static async launchChrome() {
         const chromeExe = this.getChromePath();
         const profilePath = this.getProfilePath();
 
         if (!fs.existsSync(chromeExe)) {
-            throw new Error(`Виконуваний файл Chrome не знайдено за шляхом: ${chromeExe}`);
+            throw new Error(`Chrome executable not found at path: ${chromeExe}`);
         }
 
         const args = [
@@ -298,16 +296,10 @@ export class BrowserService {
             `--no-default-browser-check`,
             `--disable-sync`,
             `--disable-gpu`,
+            `--start-maximized`,
         ];
 
-        if (headless) {
-            args.push('--headless=new');
-            args.push('--window-size=1920,1080');
-            console.log('🚀 Запуск Chrome у фоновому HEADLESS-режимі (Scraping without GB)...');
-        } else {
-            args.push('--start-maximized');
-            console.log('🚀 Запуск Chrome з графічним вікном (GUI)...');
-        }
+        console.log('🚀 Launching Chrome browser...');
 
         const child = spawn(chromeExe, args, {
             detached: true,
@@ -315,7 +307,7 @@ export class BrowserService {
         });
         this.chromePid = child.pid || null;
         child.unref();
-        console.log(`🆔 [BrowserService] Запущено процес Chrome PID: ${this.chromePid} (режим: ${headless ? 'headless' : 'gui'})`);
+        console.log(`🆔 [BrowserService] Spawned Chrome PID: ${this.chromePid}`);
 
         let browser = null;
         for (let attempt = 1; attempt <= 15; attempt++) {
@@ -328,37 +320,33 @@ export class BrowserService {
                 break;
             } catch (err) {
                 if (attempt === 15) {
-                    throw new Error(`Chrome не відповідає на порті 9222 після 15 секунд (${err.message})`);
+                    throw new Error(`Chrome did not respond on port 9222 after 15 seconds (${err.message})`);
                 }
             }
         }
 
-        this.currentMode = headless ? 'headless' : 'gui';
         this.activeBrowser = browser;
         return browser;
     }
 
     /**
-     * Гарантує доступність інстансу Chrome у потрібному режимі (GUI чи Headless).
-     * Якщо режим змінився або вимагається перезавантаження (наприклад, для GBFP), перезапускає браузер.
+     * Ensures a Chrome instance is running and reachable on port 9222.
      */
-    static async ensureBrowser({ headless = false, forceRestart = false } = {}) {
-        const targetMode = headless ? 'headless' : 'gui';
-
+    static async ensureBrowser({ forceRestart = false } = {}) {
         let browser = await this.connectWithTimeout(9222, 2500);
 
         if (browser) {
-            if (!forceRestart && this.currentMode === targetMode) {
+            if (!forceRestart) {
                 this.activeBrowser = browser;
                 return browser;
             }
 
-            console.log(`🔁 Перезавантаження браузера для переходу з [${this.currentMode || 'поточного'}] у режим [${targetMode}]...`);
+            console.log('🔁 Restarting Chrome browser...');
             this.activeBrowser = browser;
             await this.killChromeProcesses(9222);
             await delay(800);
         }
 
-        return await this.launchChrome({ headless });
+        return await this.launchChrome();
     }
 }

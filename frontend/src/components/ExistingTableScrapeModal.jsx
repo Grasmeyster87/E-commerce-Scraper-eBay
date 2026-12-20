@@ -78,8 +78,6 @@ export default function ExistingTableScrapeModal({
                 saveProductHtml: options.saveProductHtml,
                 saveProductMedia: options.saveProductMedia,
                 pageDelays: options.pageDelays,
-                scrapeWithoutGB: options.scrapeWithoutGB,
-                scrapeWithGBFP: options.scrapeWithGBFP,
             });
 
             if (!res.data.success || !res.data.jobId) {

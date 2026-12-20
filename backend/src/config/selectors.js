@@ -7,27 +7,27 @@ export const selectors = {
 };
 
 /* export const selectors = {
-    // Основний контейнер кожного товару в списку
+    // Main container for each product in the list
     productCard: '.s-item__wrapper', 
-    // Заголовок товару
+    // Product title
     title: '.s-item__title', 
-    // Ціна
+    // Price
     price: '.s-item__price',
-    // Посилання на товар
+    // Product link
     link: '.s-item__link',
-    // Кнопка наступної сторінки
+    // Next page button
     paginationNext: 'a.pagination__next'
 }; */
 
 /* export const selectors = {
-    // Основний контейнер кожного товару в списку
+    // Main container for each product in the list
     productCard: '.s-card', 
-    // Заголовок товару
+    // Product title
     title: '.su-styled-text .primary default', 
-    // Ціна
+    // Price
     price: '.s-card__price',
-    // Посилання на товар
+    // Product link
     link: 'a.s-card__link',
-    // Кнопка наступної сторінки
+    // Next page button
     paginationNext: '.pagination__next .icon-link'
 }; */

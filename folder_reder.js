@@ -2,18 +2,18 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * Рекурсивно выводит содержимое каталога в консоль с ограничением по глубине.
- * @param {string} directoryPath Путь к корневому каталогу.
- * @param {number} maxDepth Максимальная глубина вложенности (0 для только корневого каталога, 1 для корневого и его непосредственных подпапок, и т.д.).
- * @param {number} currentDepth Текущая глубина вложенности (для рекурсивных вызовов, не указывайте при первом вызове).
- * @param {string} prefix Префикс для отступов в консоли (для рекурсивных вызовов, не указывайте при первом вызове).
+ * Recursively prints directory contents to the console with a depth limit.
+ * @param {string} directoryPath Path to the root directory.
+ * @param {number} maxDepth Maximum nesting depth (0 for root only, 1 for root and direct subdirectories, etc.).
+ * @param {number} currentDepth Current nesting depth (used in recursive calls; omit on initial call).
+ * @param {string} prefix Console indentation prefix (used in recursive calls; omit on initial call).
  */
 let directoryPath = './';
 let maxDepth = 1;
 let currentDepth = 0;
 
 function listDirectoryContents(directoryPath, maxDepth, currentDepth = 0, prefix = '') {
-    // Проверяем, не превышена ли максимальная глубина
+    // Check if maximum depth has been exceeded
     if (currentDepth > maxDepth) {
         return;
     }
@@ -23,38 +23,38 @@ function listDirectoryContents(directoryPath, maxDepth, currentDepth = 0, prefix
 
         items.forEach(item => {
             if (item.isDirectory() && ['node_modules', '.git'].includes(item.name)) { 
-                return; //  Исключение папок из поиска
+                return; // Exclude folders from traversal
             }
             /*
-            Включить только определенные папки: Аналогично, вы можете использовать if (item.isDirectory() && !['src', 'public'].includes(item.name)) { continue; }, чтобы сканировать только указанные папки.
+            Include only specific folders: similarly, you can use if (item.isDirectory() && !['src', 'public'].includes(item.name)) { continue; } to scan only listed directories.
             */
             const fullPath = path.join(directoryPath, item.name);
 
             if (item.isDirectory()) {
                 console.log(`${prefix}📁 ${item.name}/`);
-                // Рекурсивный вызов для подпапки, увеличиваем глубину
+                // Recursive call for subdirectory with incremented depth
                 listDirectoryContents(fullPath, maxDepth, currentDepth + 1, prefix + '  ');
             } else {
                 console.log(`${prefix}📄 ${item.name}`);
             }
         });
     } catch (error) {
-        // Обработка ошибок, например, если нет прав доступа или путь неверен
+        // Error handling, e.g., insufficient permissions or invalid path
         console.error(`Ошибка при доступе к ${directoryPath}: ${error.message}`);
     }
 }
 
-// --- Использование скрипта ---
+// --- Script usage ---
 
-// 1. Укажите путь к корневому каталогу, который вы хотите просканировать
-const rootDirectory = './'; // <-- ИЗМЕНИТЕ ЭТОТ ПУТЬ НА ВАШ!
+// 1. Specify the path to the root directory you want to scan
+const rootDirectory = './'; // <-- CHANGE THIS PATH AS NEEDED
 
-// 2. Укажите максимальную глубину сканирования
-// 0: Только файлы/папки в корневом каталоге.
-// 1: Корневой каталог и его непосредственные подпапки.
-// 2: Корневой, его подпапки и подпапки внутри этих подпапок.
-// И т.д.
-const scanDepth = 2; // <-- ИЗМЕНИТЕ ЭТУ ГЛУБИНУ ПО НЕОБХОДИМОСТИ
+// 2. Specify maximum scan depth
+// 0: Files/folders directly in the root directory only.
+// 1: Root directory and its immediate subdirectories.
+// 2: Root, its subdirectories, and subdirectories inside them.
+// Etc.
+const scanDepth = 2; // <-- CHANGE THIS DEPTH AS NEEDED
 
 console.log(`Сканирование каталога: ${rootDirectory} (Глубина: ${scanDepth})\n`);
 listDirectoryContents(rootDirectory, scanDepth);

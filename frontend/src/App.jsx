@@ -117,10 +117,6 @@ function App() {
     const [saveProductHtml, setSaveProductHtml] = useState(false);
     const [saveProductMedia, setSaveProductMedia] = useState(false);
 
-    // Browser Controller Modes (GB = Graphical Browser, GBFP = Graphical Browser First Page)
-    const [scrapeWithoutGB, setScrapeWithoutGB] = useState(false);
-    const [scrapeWithGBFP, setScrapeWithGBFP] = useState(false);
-
     // Frontend-only pagination state for rendering localized chunks of accumulated data
     const [frontendPage, setFrontendPage] = useState(1);
 
@@ -139,8 +135,6 @@ function App() {
     const scrapeProductPagesRef = useRef(scrapeProductPages);
     const saveProductHtmlRef = useRef(saveProductHtml);
     const saveProductMediaRef = useRef(saveProductMedia);
-    const scrapeWithoutGBRef = useRef(scrapeWithoutGB);
-    const scrapeWithGBFPref = useRef(scrapeWithGBFP);
 
     useEffect(() => {
         autoScrapeRef.current = scrapeAllPages;
@@ -157,12 +151,6 @@ function App() {
     useEffect(() => {
         saveProductMediaRef.current = saveProductMedia;
     }, [saveProductMedia]);
-    useEffect(() => {
-        scrapeWithoutGBRef.current = scrapeWithoutGB;
-    }, [scrapeWithoutGB]);
-    useEffect(() => {
-        scrapeWithGBFPref.current = scrapeWithGBFP;
-    }, [scrapeWithGBFP]);
 
     // Cache state modifications to localStorage
     useEffect(() => {
@@ -221,10 +209,10 @@ function App() {
         // Only watch triggers that should genuinely initiate a database reload
     }, [dbSettings.source, dbSettings.loadLatestOnStart]);
 
-    // 1. Додай новий стан для затримок (разом з іншими стейтами на початку App)
-    const [pageDelays, setPageDelays] = useState([3000]); // Дефолтна затримка 3000ms
+    // Pagination delay queue state (default 3000ms)
+    const [pageDelays, setPageDelays] = useState([3000]);
 
-    // 2. Створи ref для синхронізації в асинхронних функціях
+    // Ref to stay synchronized inside async scraping loops
     const pageDelaysRef = useRef(pageDelays);
 
     useEffect(() => {
@@ -307,8 +295,6 @@ function App() {
                 scrapeProductPages: scrapeProductPagesRef.current,
                 saveProductHtml: saveProductHtmlRef.current,
                 saveProductMedia: saveProductMediaRef.current,
-                scrapeWithoutGB: scrapeWithoutGBRef.current,
-                scrapeWithGBFP: scrapeWithGBFPref.current,
                 deferProductScraping: scrapeProductPagesRef.current,
             });
 
@@ -441,8 +427,6 @@ function App() {
                             scrapeProductPages: scrapeProductPagesRef.current,
                             saveProductHtml: saveProductHtmlRef.current,
                             saveProductMedia: saveProductMediaRef.current,
-                            scrapeWithoutGB: scrapeWithoutGBRef.current,
-                            scrapeWithGBFP: scrapeWithGBFPref.current,
                             deferProductScraping: scrapeProductPagesRef.current,
                         });
 
@@ -557,12 +541,12 @@ function App() {
 
         try {
             setLoading(true);
-            // Видаляємо таблицю і передаємо dbSettings через властивість data
+            // Delete the table and pass dbSettings via the axios data property
             await axios.delete(`${backendUrl}/api/tables/${activeTable}`, {
                 data: { dbSettings: dbSettingsRef.current },
             });
 
-            // Оновлюємо список таблиць
+            // Refresh the tables list
             setAvailableTables((prev) =>
                 prev.filter((t) => t.name !== activeTable),
             );
@@ -573,8 +557,8 @@ function App() {
                     isCollectingPages: false,
                 }));
             }
-            setActiveTable(''); // Скидаємо активну таблицю
-            setResults([]); // Очищуємо результати на екрані
+            setActiveTable(''); // Reset active table
+            setResults([]); // Clear displayed results
             setPagination({ currentPage: 1, totalPages: 1, itemsPerPage: itemsPerPageSelection });
             alert(t('app.deleteTableSuccess'));
         } catch (error) {
@@ -1085,10 +1069,6 @@ function App() {
                         handleDeleteActiveTable={handleDeleteActiveTable}
                         handleCheckLinks={handleCheckLinks}
                         handleScrapeExistingTable={handleOpenScrapeExistingTable}
-                        scrapeWithoutGB={scrapeWithoutGB}
-                        setScrapeWithoutGB={setScrapeWithoutGB}
-                        scrapeWithGBFP={scrapeWithGBFP}
-                        setScrapeWithGBFP={setScrapeWithGBFP}
                     />
 
                     {/* Content Section & Product List Feed */}
@@ -1210,8 +1190,6 @@ function App() {
                     saveProductHtml,
                     saveProductMedia,
                     pageDelays,
-                    scrapeWithoutGB,
-                    scrapeWithGBFP,
                 }}
             />
 

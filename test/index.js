@@ -1,23 +1,23 @@
 import { ProductScraper } from './scraper.js';
 import { ProductParser } from './parser.js';
 
-// Тестовий URL за замовчуванням
+// Default test URL
 const DEFAULT_PRODUCT_URL = 'https://www.ebay.com/itm/198677451237?_trkparms=itmf%3D1%26aid%3D1110006%26rkt%3D5%26algo%3DHOMESPLICE.SIM%26pid%3D101224%26mech%3D1%26algv%3DSimOrganicCassiniWithToraRecalls%26pmt%3D0%26amclksrc%3DITM%26sd%3D206596947208%26sid%3DAQALAAAAEOvKvcwp4Qoe7T63RZaz%2BA0%3D%26itm%3D198677451237%26noa%3D1%26brand%3DCompaq%26asc%3D20200818143230%26ao%3D1%26rk%3D2%26mehot%3Dnone%26lsid%3D212%26meid%3Dc2fa4c24393848d69b6c9a97d8d695e4%26pg%3D2332490&_trksid=p2332490.c101224.m-1';
 
 /**
- * Нормалізує аргумент: дозволяє передавати або чистий числовий ID, або повний URL
- * Очищує від непотрібних трекінгових параметрів eBay (?itmmeta=...&hash=...)
+ * Normalizes the input argument: accepts either a numeric item ID or a full URL.
+ * Strips unnecessary eBay tracking parameters (?itmmeta=...&hash=...).
  */
 function normalizeTargetUrl(input) {
     if (!input) return DEFAULT_PRODUCT_URL;
-    input = input.trim().replace(/^['"]|['"]$/g, ''); // прибираємо лапки якщо є
+    input = input.trim().replace(/^['"]|['"]$/g, ''); // strip surrounding quotes if present
     
-    // Якщо передано тільки числовий ID товару: напр. 206652221638
+    // If only a numeric item ID was provided, e.g., 206652221638
     if (/^\d+$/.test(input)) {
         return `https://www.ebay.com/itm/${input}`;
     }
     
-    // Якщо передано посилання на товар eBay — виділяємо канонічний URL без трекінг-параметрів
+    // If an eBay item URL was provided, extract its canonical URL without tracking parameters
     const itemMatch = input.match(/https?:\/\/(?:www\.)?ebay\.[a-z.]+\/itm\/(\d+)/i);
     if (itemMatch) {
         return `https://www.ebay.com/itm/${itemMatch[1]}`;
@@ -26,7 +26,7 @@ function normalizeTargetUrl(input) {
     return input;
 }
 
-// Отримуємо URL з аргументів командного рядка
+// Read URL from CLI arguments
 const rawArg = process.argv[2];
 const targetUrl = normalizeTargetUrl(rawArg);
 
@@ -43,7 +43,7 @@ async function main() {
     const scraper = new ProductScraper();
 
     try {
-        // 1. Відкриття сторінки через браузер з відладкою та локальним профілем
+        // 1. Open the page via Chrome with remote debugging and local profile
         const { page, savedHtmlPath } = await scraper.openProductPage(targetUrl, {
             saveHtml: true,
             scroll: true,
@@ -51,19 +51,19 @@ async function main() {
 
         console.log('\n⚙️ Виконуємо парсинг структури сторінки...');
         
-        // 2. Витягування даних про товар
+        // 2. Extract product details
         const productData = await ProductParser.parseProduct(page);
 
-        // 2.1. Витягування опису товару від продавця (з iframe)
+        // 2.1. Extract seller description from iframe
         console.log('📝 Парсимо опис товару від продавця (iframe)...');
         const descriptionData = await ProductParser.parseDescription(page);
 
-        // 3. Дослідження тегів для відладки алгоритмів (демонстрація для користувача)
+        // 3. Inspect tag hierarchy for algorithm debugging
         console.log('🔬 Досліджуємо структуру тегів блоку ціни та назви...');
         const titleTagHierarchy = await ProductParser.inspectTagHierarchy(page, 'h1', 4);
         const priceTagHierarchy = await ProductParser.inspectTagHierarchy(page, '.x-price-primary', 4);
 
-        // 4. ВІДФОРМАТОВАНИЙ ВИВІД РЕЗУЛЬТАТІВ У КОНСОЛЬ
+        // 4. FORMATTED CONSOLE OUTPUT
         console.log('\n' + '='.repeat(70));
         console.log('📦 ОСНОВНА ІНФОРМАЦІЯ ПРО ТОВАР:');
         console.log('='.repeat(70));
@@ -103,13 +103,13 @@ async function main() {
         console.log('📝 ОПИС ТОВАРУ ВІД ПРОДАВЦЯ (Item Description):');
         console.log('='.repeat(70));
         if (descriptionData.text) {
-            // Виводимо текст опису (обрізаємо до 1000 символів для читабельності)
+            // Print description preview (truncated to 1000 chars for readability)
             const previewText = descriptionData.text.length > 1000
                 ? descriptionData.text.substring(0, 1000) + '...'
                 : descriptionData.text;
             console.log(previewText);
 
-            // Структуровані дані з таблиць опису (якщо є)
+            // Structured data extracted from description tables (if present)
             const structuredKeys = Object.keys(descriptionData.structuredData || {});
             if (structuredKeys.length > 0) {
                 console.log('\n📊 Структуровані дані з опису:');

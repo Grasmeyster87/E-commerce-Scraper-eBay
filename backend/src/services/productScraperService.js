@@ -11,27 +11,26 @@ import { BrowserService } from './browser.js';
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Сервіс для скрапінгу детальних сторінок кожного товару.
- * Зберігає дані в окрему таблицю "${tableName}_goods",
- * а також (за бажанням) зберігає HTML та завантажує медіа-файли в окрему папку з назвою таблиці товарів.
- * Підтримує відновлення перерваного скрапінгу та ведення журналів log_activ_table.txt і log_activ_table.json.
+ * Service for scraping detailed pages of each product.
+ * Stores data in a separate "${tableName}_goods" table,
+ * and optionally saves HTML and downloads media files into a folder named after the product table.
+ * Supports resuming interrupted scraping and maintaining log_activ_table.txt and log_activ_table.json logs.
  */
 export class ProductScraperService {
     static jobs = {};
 
     /**
-     * Підключення до браузера Chrome. Використовує BrowserService для гарантії відповідного режиму (GUI / Headless).
+     * Connects to the Chrome browser. Uses BrowserService to ensure an active browser instance.
      */
-    static async connectBrowser(options = {}) {
-        const headless = !!(options.scrapeWithoutGB || options.scrapeWithGBFP);
-        return await BrowserService.ensureBrowser({ headless });
+    static async connectBrowser() {
+        return await BrowserService.ensureBrowser();
     }
 
     /**
-     * Обробляє модальне вікно вибору країни доставки та поштового індексу.
-     * @param {Object} page - Інстанс сторінки Puppeteer
-     * @param {string} countryCode - Код країни (за замовчуванням 'UA')
-     * @param {string} postalCode - Поштовий індекс (за замовчуванням '39600')
+     * Handles the shipping country and postal code selection modal.
+     * @param {Object} page - Puppeteer page instance
+     * @param {string} countryCode - Country code (default 'UA')
+     * @param {string} postalCode - Postal code (default '39600')
      */
     static async handleShippingPreferences(page, countryCode = 'UA', postalCode = '39600') {
         try {
@@ -89,10 +88,10 @@ export class ProductScraperService {
     }
 
     /**
-     * Завантажує окремий медіа-файл (зображення, відео, документ) на диск.
-     * @param {string} fileUrl - Пряме посилання на файл
-     * @param {string} destPath - Цільовий шлях збереження файлу
-     * @param {number} timeout - Таймаут запиту в мілісекундах
+     * Downloads an individual media file (image, video, document) to disk.
+     * @param {string} fileUrl - Direct file URL
+     * @param {string} destPath - Destination file path
+     * @param {number} timeout - Request timeout in milliseconds
      * @returns {Promise<boolean>}
      */
     static async downloadMediaFile(fileUrl, destPath, timeout = 25000) {
@@ -123,7 +122,7 @@ export class ProductScraperService {
     }
 
     /**
-     * Додає запис до текстового журналу log_activ_table.txt
+     * Appends an entry to the plain-text log file log_activ_table.txt
      */
     static appendTxtLog(tableFolder, message) {
         try {
@@ -136,7 +135,7 @@ export class ProductScraperService {
     }
 
     /**
-     * Оновлює стан окремого товару в JSON журналі log_activ_table.json
+     * Updates the status of an individual item in the JSON log log_activ_table.json
      */
     static updateItemLog(tableFolder, logData, item) {
         try {
@@ -169,8 +168,8 @@ export class ProductScraperService {
     }
 
     /**
-     * Перевіряє та ініціалізує папку товарів і файли журналів (log_activ_table.txt та log_activ_table.json).
-     * Синхронізує стан з базою даних SQLite (визначає, які товари вже збережено).
+     * Checks and initializes the product folder and log files (log_activ_table.txt and log_activ_table.json).
+     * Synchronizes state with the SQLite database (determines which products are already saved).
      */
     static async ensureTableFolderAndLog(tableFolder, tableName, productTableName, totalCards, dbSettings) {
         let isFolderNewlyCreated = false;
@@ -213,14 +212,14 @@ export class ProductScraperService {
             logData.folder = tableFolder;
         }
 
-        // Гарантуємо, що таблиця товарів створена в базі даних SQLite
+        // Ensure the products table exists in the SQLite database
         try {
             await DBService.createProductTable(dbSettings, tableName);
         } catch (tblErr) {
             console.warn('⚠️ Помилка створення таблиці товарів:', tblErr.message);
         }
 
-        // Синхронізація з базою даних: витягуємо список товарів, які вже є в БД
+        // Sync with database: retrieve list of products already stored in DB
         const completedCardIds = new Set();
         try {
             const existingGoodsList = await DBService.getProductDetailsList(dbSettings, tableName);
@@ -243,7 +242,7 @@ export class ProductScraperService {
             }
         } catch {}
 
-        // Перевіряємо товари, що вже відмічені у logData.items як completed
+        // Check products already marked as completed in logData.items
         for (const [cardId, itemInfo] of Object.entries(logData.items || {})) {
             if (itemInfo.status === 'completed') {
                 completedCardIds.add(String(cardId));
@@ -254,10 +253,10 @@ export class ProductScraperService {
         logData.isFullyFinished = logData.totalCards > 0 && logData.completedCount >= logData.totalCards;
         logData.lastUpdated = new Date().toISOString();
 
-        // Записуємо оновлений JSON лог
+        // Write the updated JSON log
         fs.writeFileSync(jsonLogPath, JSON.stringify(logData, null, 2), 'utf8');
 
-        // Якщо текстового журналу немає, створюємо початковий заголовок
+        // Create initial header if the text log does not exist yet
         if (!fs.existsSync(txtLogPath)) {
             const header = [
                 '======================================================================',
@@ -283,7 +282,7 @@ export class ProductScraperService {
     }
 
     /**
-     * Отримує статус готовності та прогрес для активної таблиці
+     * Retrieves readiness status and progress for an active table
      */
     static async checkExistingTableStatus(tableName, dbSettings) {
         if (!tableName) {
@@ -347,7 +346,7 @@ export class ProductScraperService {
     }
 
     /**
-     * Запуск фонового завдання скрапінгу товарів для існуючої таблиці з підтримкою SSE-стрімінгу.
+     * Starts a background product scraping job for an existing table with SSE streaming support.
      */
     static async runExistingTableJob(jobId, tableName, dbSettings, options = {}) {
         const job = this.jobs[jobId];
@@ -367,10 +366,7 @@ export class ProductScraperService {
             saveProductHtml = false,
             saveProductMedia = false,
             pageDelays = [1500],
-            scrapeWithoutGB = false,
-            scrapeWithGBFP = false,
         } = options;
-        const isHeadlessMode = !!(scrapeWithoutGB || scrapeWithGBFP);
 
         let browser = null;
         try {
@@ -408,7 +404,7 @@ export class ProductScraperService {
                 `>>> ЗАПУСК СЕСІЇ СКРАПІНГУ ІСНУЮЧОЇ ТАБЛИЦІ [Завдання ${jobId}] | HTML: ${saveProductHtml} | Media: ${saveProductMedia}`
             );
 
-            // Знаходимо картки, які ще не були успішно скраплені
+            // Find cards that have not been successfully scraped yet
             const pendingCards = cards.filter((c) => !completedCardIds.has(String(c.id)));
             const meta = await SettingsDBService.getTableMetadata(tableName).catch(() => null);
             const totalPages = meta?.pagesCount || Math.max(1, Math.ceil(cards.length / (meta?.itemsPerPage || 60)));
@@ -426,7 +422,7 @@ export class ProductScraperService {
                 isFullyFinished: cards.length > 0 && completedCardIds.size >= cards.length,
             });
 
-            // Якщо всі картки вже скраплені
+            // If all cards have already been scraped
             if (pendingCards.length === 0) {
                 logData.status = 'completed';
                 logData.isFullyFinished = true;
@@ -446,13 +442,13 @@ export class ProductScraperService {
                 return;
             }
 
-            // Підключення до браузера (автоматично запускає Chrome при необхідності)
+            // Connect to the browser (automatically launches Chrome if needed)
             console.log(
-                `🌐 [ProductScraper] Підключення до браузера для "${tableName}" (pending: ${pendingCards.length}, headless: ${isHeadlessMode}, WithoutGB: ${!!scrapeWithoutGB}, WithGBFP: ${!!scrapeWithGBFP})`
+                `🌐 [ProductScraper] Підключення до браузера для "${tableName}" (pending: ${pendingCards.length})`
             );
             try {
-                browser = await this.connectBrowser(options);
-                console.log(`✅ [ProductScraper] Браузер підключено (mode: ${BrowserService.currentMode || 'unknown'}). Починаємо цикл товарів...`);
+                browser = await this.connectBrowser();
+                console.log(`✅ [ProductScraper] Браузер підключено. Починаємо цикл товарів...`);
             } catch (browserErr) {
                 job.status = 'error';
                 job.isDone = true;
@@ -523,7 +519,7 @@ export class ProductScraperService {
 
                     await delay(2000);
 
-                    // Обробка форми доставки
+                    // Handle shipping preferences form
                     const prefsHandled = await this.handleShippingPreferences(productPage);
                     if (prefsHandled) {
                         const currentUrl = productPage.url();
@@ -536,7 +532,7 @@ export class ProductScraperService {
                         }
                     }
 
-                    // Лінивий скрол для підвантаження медіа
+                    // Lazy scroll to trigger media loading
                     await productPage.evaluate(async () => {
                         await new Promise((resolve) => {
                             let totalHeight = 0;
@@ -554,7 +550,7 @@ export class ProductScraperService {
                     });
                     await delay(1000);
 
-                    // 1. Парсинг товару
+                    // 1. Parse product data
                     const productData = await ProductParser.parseProduct(productPage);
                     if (!productData.title) {
                         const pageTitle = await productPage.title().catch(() => '');
@@ -563,12 +559,12 @@ export class ProductScraperService {
                             `⚠️ [ProductScraper] Не вдалося визначити назву товару ${card.id}. Title: "${pageTitle}" | URL: ${pageUrl}`
                         );
                     }
-                    // 2. Парсинг опису
+                    // 2. Parse description
                     const descriptionData = await ProductParser.parseDescription(productPage);
 
                     if (job.isCancelled || job.tableDeleted) break;
 
-                    // 3. Збереження HTML та медіа
+                    // 3. Save HTML and media
                     let htmlFilePath = null;
                     let mediaFolderPath = null;
                     let mediaCount = 0;
@@ -638,7 +634,7 @@ export class ProductScraperService {
                         }
                     }
 
-                    // 4. Збереження в SQLite
+                    // 4. Save to SQLite
                     await DBService.insertProductDetails(dbSettings, tableName, {
                         card_id: card.id,
                         itemId: productData.itemId,
@@ -665,7 +661,7 @@ export class ProductScraperService {
 
                     completedCardIds.add(String(card.id));
 
-                    // 5. Оновлення журналів
+                    // 5. Update logs
                     this.updateItemLog(tableFolder, logData, {
                         card_id: card.id,
                         itemId: productData.itemId,
@@ -725,7 +721,7 @@ export class ProductScraperService {
 
                 if (job.isCancelled || job.tableDeleted) break;
 
-                // Затримка між товарами
+                // Delay between products
                 const delayMs = Array.isArray(pageDelays) && pageDelays.length > 0 ? pageDelays[0] : 1500;
                 await delay(delayMs);
             }
@@ -771,27 +767,27 @@ export class ProductScraperService {
     }
 
     /**
-     * Головний метод: скрапінг детальної інформації для списку карток товарів
-     * Використовується при звичайному пошуку з автоматичним скрапінгом сторінок.
-     * @param {Array<Object>} cards - Масив оброблених карток з пошуку (містить id, url тощо)
-     * @param {string} tableName - Назва активної таблиці пошуку
-     * @param {Object} dbSettings - Налаштування бази даних
-     * @param {Object} options - Опції збереження (saveProductHtml, saveProductMedia, pageDelays)
+     * Main method: scrapes detailed information for a list of product cards.
+     * Used during normal search with automatic page scraping.
+     * @param {Array<Object>} cards - Array of processed search cards (contains id, url, etc.)
+     * @param {string} tableName - Name of the active search table
+     * @param {Object} dbSettings - Database settings
+     * @param {Object} options - Saving options (saveProductHtml, saveProductMedia, pageDelays)
      */
     static async scrapeProductsForCards(cards, tableName, dbSettings, options = {}) {
         const { saveProductHtml = false, saveProductMedia = false, pageDelays = [1500] } = options;
 
         if (!cards || cards.length === 0) return;
 
-        // Створюємо окрему таблицю для товарів: "${tableName}_goods"
+        // Create a separate table for products: "${tableName}_goods"
         const productTableName = await DBService.createProductTable(dbSettings, tableName);
 
-        // Визначаємо шлях для збереження файлів: створюємо папку з назвою таблиці товарів
+        // Determine file storage path: create a folder named after the products table
         const dbPath = DBService.getDbPath(dbSettings);
         const dbDir = path.dirname(dbPath);
         const tableFolder = path.join(dbDir, productTableName);
 
-        // Ініціалізуємо або оновлюємо журнали та перевіряємо існуючі товари
+        // Initialize or update logs and check existing products
         const { logData, completedCardIds } = await this.ensureTableFolderAndLog(
             tableFolder,
             tableName,
@@ -816,7 +812,7 @@ export class ProductScraperService {
 
         let browser = null;
         try {
-            browser = await this.connectBrowser(options);
+            browser = await this.connectBrowser();
         } catch (e) {
             console.error('❌ Не вдалося підключитися до Chrome на порт 9222 для скрапінгу товарів:', e.message);
             this.appendTxtLog(tableFolder, `[ПОМИЛКА БРАУЗЕРА] ${e.message}`);
@@ -840,7 +836,7 @@ export class ProductScraperService {
                     continue;
                 }
 
-                // Перевіряємо, чи вже був цей товар завантажений раніше
+                // Check whether this product was already downloaded earlier
                 if (completedCardIds.has(String(card.id))) {
                     console.log(`⏩ [${i + 1}/${cards.length}] Пропуск картки ${card.id} (вже успішно збережено в базі та папці)`);
                     continue;
@@ -850,7 +846,7 @@ export class ProductScraperService {
                 let productPage = null;
 
                 try {
-                    // Відкриваємо товар в окремій вкладці, не порушуючи сторінку пошуку
+                    // Open the product in a separate tab without disturbing the search page
                     productPage = await browser.newPage();
                     await productPage.goto(card.url, {
                         waitUntil: 'domcontentloaded',
@@ -859,7 +855,7 @@ export class ProductScraperService {
 
                     await delay(2000);
 
-                    // Перевіряємо та підтверджуємо країну/індекс доставки
+                    // Check and confirm shipping country/postal code
                     const prefsHandled = await this.handleShippingPreferences(productPage);
                     if (prefsHandled) {
                         const currentUrl = productPage.url();
@@ -873,7 +869,7 @@ export class ProductScraperService {
                         }
                     }
 
-                    // Плавний скрол для підвантаження лінивих блоків та зображень
+                    // Smooth scroll to load lazy blocks and images
                     await productPage.evaluate(async () => {
                         await new Promise((resolve) => {
                             let totalHeight = 0;
@@ -891,13 +887,13 @@ export class ProductScraperService {
                     });
                     await delay(1000);
 
-                    // 1. Парсинг основних даних товару
+                    // 1. Parse main product data
                     const productData = await ProductParser.parseProduct(productPage);
 
-                    // 2. Парсинг опису товару з iframe
+                    // 2. Parse product description from iframe
                     const descriptionData = await ProductParser.parseDescription(productPage);
 
-                    // 3. Збереження HTML та медіа у підпапку з назвою товару
+                    // 3. Save HTML and media into a subfolder named after the product
                     let htmlFilePath = null;
                     let mediaFolderPath = null;
                     let mediaCount = 0;
@@ -916,7 +912,7 @@ export class ProductScraperService {
                             fs.mkdirSync(productFolder, { recursive: true });
                         }
 
-                        // Збереження HTML
+                        // Save HTML
                         if (saveProductHtml) {
                             const htmlContent = await productPage.content();
                             htmlFilePath = path.join(productFolder, 'product.html');
@@ -924,7 +920,7 @@ export class ProductScraperService {
                             console.log(`💾 HTML збережено: ${htmlFilePath}`);
                         }
 
-                        // Збереження фото, відео, презентацій
+                        // Save photos, videos, presentations
                         if (saveProductMedia) {
                             const mediaDir = path.join(productFolder, 'media');
                             if (!fs.existsSync(mediaDir)) {
@@ -971,7 +967,7 @@ export class ProductScraperService {
                         }
                     }
 
-                    // 4. Збереження структурованих даних товару в БД
+                    // 4. Save structured product data to the database
                     await DBService.insertProductDetails(dbSettings, tableName, {
                         card_id: card.id,
                         itemId: productData.itemId,
@@ -999,7 +995,7 @@ export class ProductScraperService {
                     completedCardIds.add(String(card.id));
                     processedInThisRun++;
 
-                    // 5. Оновлення журналів
+                    // 5. Update logs
                     this.updateItemLog(tableFolder, logData, {
                         card_id: card.id,
                         itemId: productData.itemId,
@@ -1038,7 +1034,7 @@ export class ProductScraperService {
                     }
                 }
 
-                // Невелика затримка між товарами
+                // Short delay between products
                 const delayMs = Array.isArray(pageDelays) && pageDelays.length > 0 ? pageDelays[0] : 1200;
                 await delay(delayMs);
             }

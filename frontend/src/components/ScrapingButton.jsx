@@ -29,9 +29,9 @@ export default function ScrapingButton({
                 outline-none
             "
         >
-            {/* ===== ОВАЛЬНА ЧАСТИНА ===== */}
+            {/* ===== OVAL BODY ===== */}
 
-            {/* Зовнішня металева рамка */}
+            {/* Outer metallic border */}
             <div
                 className="
                     absolute
@@ -46,7 +46,7 @@ export default function ScrapingButton({
                     shadow-[0_0_10px_rgba(0,140,255,0.55),0_4px_10px_rgba(0,0,0,0.3)]
                 "
             >
-                {/* Внутрішня темно-синя рамка */}
+                {/* Inner dark blue border */}
                 <div
                     className="
                         relative h-full w-full
@@ -58,7 +58,7 @@ export default function ScrapingButton({
                         p-[2px]
                     "
                 >
-                    {/* Червона поверхня */}
+                    {/* Red surface */}
                     <div
                         className="
                             relative h-full w-full
@@ -70,7 +70,7 @@ export default function ScrapingButton({
                             border border-[#ff7585]
                         "
                     >
-                        {/* Внутрішній білий пунктир */}
+                        {/* Inner white dashed border */}
                         <div
                             className="
                                 absolute inset-[3px]
@@ -81,7 +81,7 @@ export default function ScrapingButton({
                             "
                         />
 
-                        {/* Відблиск поверхні */}
+                        {/* Surface highlight */}
                         <div
                             className="
                                 absolute inset-x-[15%] top-0
@@ -93,9 +93,9 @@ export default function ScrapingButton({
                 </div>
             </div>
 
-            {/* ===== КРУГЛА КНОПКА PLAY ===== */}
+            {/* ===== ROUND PLAY BUTTON ===== */}
 
-            {/* Зовнішня металева окантовка */}
+            {/* Outer metallic rim */}
             <div
                 className="
                     absolute left-0 top-1/2
@@ -114,7 +114,7 @@ export default function ScrapingButton({
                     group-disabled:group-hover:scale-100
                 "
             >
-                {/* Темно-синє внутрішнє кільце */}
+                {/* Dark blue inner ring */}
                 <div
                     className="
                         w-full h-full rounded-full
@@ -124,7 +124,7 @@ export default function ScrapingButton({
                         p-[2px]
                     "
                 >
-                    {/* Червоний круг */}
+                    {/* Red circle */}
                     <div
                         className="
                             relative w-full h-full
@@ -138,7 +138,7 @@ export default function ScrapingButton({
                             shadow-inner
                         "
                     >
-                        {/* Відблиск */}
+                        {/* Gloss highlight */}
                         <div
                             className="
                                 absolute top-[3px] left-[18%]
@@ -148,7 +148,7 @@ export default function ScrapingButton({
                             "
                         />
 
-                        {/* Трикутник Play або індикатор сканування */}
+                        {/* Play triangle or scanning spinner */}
                         {loading ? (
                             <div
                                 className="relative z-10 w-[20px] h-[20px] border-[3px] border-[#ffffff] border-t-transparent rounded-full animate-spin"
@@ -174,7 +174,7 @@ export default function ScrapingButton({
                 </div>
             </div>
 
-            {/* ===== НАПИС SCRAPING ===== */}
+            {/* ===== SCRAPING LABEL ===== */}
 
             <span
                 className={`

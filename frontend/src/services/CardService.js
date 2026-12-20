@@ -59,7 +59,7 @@ export class CardService {
                 if (isHtmlTag) {
                     finalSemanticPath = cleanSemanticPath || null;
                 } else {
-                    // Для текстових вузлів визначаємо до якого блоку вони належать
+                    // Determine which block each text node belongs to
                     let bIndex = 99;
                     for (let i = 1; i <= depth; i++) {
                         const tag = originalPathTracker[i];

@@ -109,20 +109,20 @@ export class DBService {
     }
 
     /**
-     * Витягує чистий ключовий термін або назву категорії з пошукового запиту чи URL.
-     * Відфільтровує службові префікси: https, http, www, ebay.com, /b/, /sch/, /itm/ тощо,
-     * щоб вони не потрапляли в назву таблиці.
+     * Extracts a clean keyword or category name from a search query or URL.
+     * Filters out technical prefixes such as https, http, www, ebay.com, /b/, /sch/, /itm/, etc.,
+     * so they do not appear in the generated table name.
      * @static
      * @method extractCleanQueryKeyword
-     * @param {string} rawQuery - Початковий рядок пошуку або посилання
-     * @returns {string} Очищене ключове слово (наприклад, 'intel', 'Cell_Phones_Smartphones')
+     * @param {string} rawQuery - Original search query string or URL
+     * @returns {string} Cleaned keyword (e.g., 'intel', 'Cell_Phones_Smartphones')
      */
     static extractCleanQueryKeyword(rawQuery) {
         if (!rawQuery || typeof rawQuery !== 'string') return 'search';
 
         let str = rawQuery.trim();
 
-        // Перевіряємо, чи містить рядок ознаки URL-адреси
+        // Check whether the string looks like a URL
         const isUrl = /^https?:\/\//i.test(str) || /ebay\.[a-z.]+/i.test(str) || str.startsWith('www.');
 
         if (isUrl) {
@@ -130,7 +130,7 @@ export class DBService {
                 const urlToParse = /^https?:\/\//i.test(str) ? str : `https://${str}`;
                 const urlObj = new URL(urlToParse);
 
-                // 1. Пошуковий параметр _nkw (наприклад, ?_nkw=intel або ?_nkw=laptop)
+                // 1. Search query parameter _nkw (e.g., ?_nkw=intel or ?_nkw=laptop)
                 const nkw = urlObj.searchParams.get('_nkw');
                 if (nkw && nkw.trim()) {
                     return nkw.trim();
@@ -138,25 +138,25 @@ export class DBService {
 
                 const pathname = urlObj.pathname;
 
-                // 2. Сторінка категорії (/b/Category-Name/...)
+                // 2. Category page (/b/Category-Name/...)
                 const bCategoryMatch = pathname.match(/\/b\/([^/]+)/i);
                 if (bCategoryMatch && bCategoryMatch[1]) {
                     return bCategoryMatch[1];
                 }
 
-                // 3. Категорія через /sch/ (наприклад, /sch/Cell-Phones-Smartphones/...)
+                // 3. Category via /sch/ (e.g., /sch/Cell-Phones-Smartphones/...)
                 const schCategoryMatch = pathname.match(/\/sch\/([^/]+)/i);
                 if (schCategoryMatch && schCategoryMatch[1] && schCategoryMatch[1].toLowerCase() !== 'i.html') {
                     return schCategoryMatch[1];
                 }
 
-                // 4. Сторінка товару (/itm/123456789)
+                // 4. Product item page (/itm/123456789)
                 const itmMatch = pathname.match(/\/itm\/(\d+)/i);
                 if (itmMatch && itmMatch[1]) {
                     return `itm_${itmMatch[1]}`;
                 }
 
-                // 5. Інші шляхи — беремо перший змістовний сегмент шляху, виключаючи b, sch, itm тощо
+                // 5. Other paths — take the first meaningful path segment, excluding b, sch, itm, etc.
                 const pathSegments = pathname
                     .split('/')
                     .filter((seg) => seg && !['b', 'sch', 'itm', 'i.html', 'index.html'].includes(seg.toLowerCase()));
@@ -167,17 +167,18 @@ export class DBService {
                 str = str
                     .replace(/^https?:\/\//i, '')
                     .replace(/^www\./i, '')
-                    .replace(/^ebay\.[a-z.]+\/?/i, '');
+                    .replace(/^ebay\.[a-z.]+\//i, '');
             }
         }
 
-        // Очищаємо залишки можливих URL-шляхів
+        // Remove leftover URL path prefixes only when followed by proper separators
+        // so normal search words (e.g., "books", "school") are never truncated.
         return str
-            .replace(/^https?:?\/?\/?/i, '')
+            .replace(/^https?:\/\//i, '')
             .replace(/^www\./i, '')
-            .replace(/^ebay\.[a-z.]+\/?/i, '')
-            .replace(/^\/?b\/?/i, '')
-            .replace(/^\/?sch\/?/i, '')
+            .replace(/^ebay\.[a-z.]+\//i, '')
+            .replace(/^\/?b\//i, '')
+            .replace(/^\/?sch\//i, '')
             .trim() || 'search';
     }
 
@@ -196,7 +197,7 @@ export class DBService {
 
         let siteName = 'ebay_com';
 
-        // Витягуємо домен, якщо передано URL
+        // Extract hostname if a URL was provided
         if (queryName && (/^https?:\/\//i.test(queryName) || /ebay\.[a-z.]+/i.test(queryName))) {
             try {
                 const urlToParse = /^https?:\/\//i.test(queryName) ? queryName : `https://${queryName}`;
@@ -205,7 +206,7 @@ export class DBService {
             } catch {}
         }
 
-        // Очищаємо ключове слово від адреси сайту та технічних шляхів (/b/, /sch/ тощо)
+        // Clean keyword from site host and technical path prefixes (/b/, /sch/, etc.)
         const cleanKeyword = this.extractCleanQueryKeyword(queryName);
 
         const safeQuery = cleanKeyword
@@ -240,13 +241,13 @@ export class DBService {
     }
 
     /**
-     * Створює окрему таблицю для товарів "${tableName}_goods",
-     * пов'язану з активною таблицею через foreign key (card_id -> id).
+     * Creates a separate product details table "${tableName}_goods"
+     * linked to the active search table via foreign key (card_id -> id).
      * @static
      * @method createProductTable
-     * @param {Object} dbSettings - Налаштування бази даних.
-     * @param {string} tableName - Назва активної таблиці пошуку.
-     * @returns {Promise<string>} Назва створеної таблиці товарів.
+     * @param {Object} dbSettings - Database settings.
+     * @param {string} tableName - Active search table name.
+     * @returns {Promise<string>} Name of the created product table.
      */
     static async createProductTable(dbSettings, tableName) {
         const db = await this.connect(dbSettings);
@@ -286,12 +287,12 @@ export class DBService {
     }
 
     /**
-     * Зберігає або оновлює деталі товару в таблиці "${tableName}_goods".
+     * Inserts or updates product details in the "${tableName}_goods" table.
      * @static
      * @method insertProductDetails
-     * @param {Object} dbSettings - Налаштування бази даних.
-     * @param {string} tableName - Назва активної таблиці пошуку.
-     * @param {Object} product - Об'єкт зі скрапленими даними товару.
+     * @param {Object} dbSettings - Database settings.
+     * @param {string} tableName - Active search table name.
+     * @param {Object} product - Scraped product data object.
      */
     static async insertProductDetails(dbSettings, tableName, product) {
         const db = await this.connect(dbSettings);
@@ -343,12 +344,12 @@ export class DBService {
     }
 
     /**
-     * Отримує список збережених товарів для заданої таблиці.
-     * Шукає "${tableName}_goods" (або стару назву "${tableName}_товари" для сумісності).
+     * Retrieves saved product details for the specified table.
+     * Looks up "${tableName}_goods" (or legacy "${tableName}_товари" for backward compatibility).
      * @static
      * @method getProductDetailsList
-     * @param {Object} dbSettings - Налаштування бази даних.
-     * @param {string} tableName - Назва активної таблиці пошуку.
+     * @param {Object} dbSettings - Database settings.
+     * @param {string} tableName - Active search table name.
      * @returns {Promise<Object[]>}
      */
     static async getProductDetailsList(dbSettings, tableName) {
@@ -385,12 +386,12 @@ export class DBService {
     }
 
     /**
-     * Отримує список усіх збережених таблиць скрапінгу разом із кількістю рядків у них.
-     * Ігнорує дочірні таблиці товарів (_goods та _товари).
+     * Returns all saved scraping tables along with their row counts.
+     * Excludes child product detail tables (_goods and legacy _товари).
      * @static
      * @method getAllTablesWithCounts
-     * @param {Object} dbSettings - Налаштування бази даних.
-     * @returns {Promise<Object[]>} Масив об'єктів { name, count }.
+     * @param {Object} dbSettings - Database settings.
+     * @returns {Promise<Object[]>} Array of { name, count } objects.
      */
     static async getAllTablesWithCounts(dbSettings) {
         const db = await this.connect(dbSettings);
@@ -416,7 +417,7 @@ export class DBService {
     /**
      * Scans structural system catalogs to return the most recently provisioned search dataset table.
      * Used for restoring historical sessions upon initial frontend dashboard boots.
-     * Ігнорує дочірні таблиці товарів (_goods та _товари).
+     * Excludes child product detail tables (_goods and legacy _товари).
      * * @static
      * @method getLatestTable
      * @param {Object} dbSettings - System context connection setup configurations.

@@ -4,12 +4,12 @@ import { useTranslation } from '../locales/LanguageContext';
 export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
     const { t } = useTranslation();
 
-    // State для керування назвою профілю та масивом чергування затримок
+    // State for profile name and rotating delay queue
     const [profileName, setProfileName] = useState(() => t('delays.standardConfig'));
     const [pageDelays, setPageDelays] = useState([2000]); 
     const [customDelayInput, setCustomDelayInput] = useState('');
 
-    // Додавання нової затримки в чергу
+    // Add a new delay value to the queue
     const handleAddDelay = () => {
         const val = parseInt(customDelayInput, 10);
         if (!isNaN(val) && val > 0) {
@@ -18,14 +18,14 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
         }
     };
 
-    // Видалення затримки з черги
+    // Remove a delay value from the queue
     const handleRemoveDelay = (indexToRemove) => {
         if (pageDelays.length > 1) {
             setPageDelays(pageDelays.filter((_, idx) => idx !== indexToRemove));
         }
     };
 
-    // Передача структурованих даних наверх у Sidebar/App
+    // Pass structured profile data up to Sidebar/App
     const handleSaveDelayProfile = () => {
         if (onSaveProfile) {
             onSaveProfile({ 
@@ -35,7 +35,7 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
         }
     };
 
-    // Скидання до дефолтних налаштувань
+    // Reset to default settings
     const handleResetToDefault = () => {
         setProfileName(t('delays.standardConfig'));
         setPageDelays([2000]);
@@ -47,7 +47,7 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
     return (
         <div className="p-4 border-t border-slate-900 flex flex-col gap-4 bg-slate-950/20">
             
-            {/* Назва конфігурації / профілю */}
+            {/* Configuration / profile name */}
             <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
                     {t('delays.profileName')}
@@ -61,7 +61,7 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
                 />
             </div>
 
-            {/* Введення значень затримок (ms) */}
+            {/* Custom delay input (ms) */}
             <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
                     {t('delays.addCustomDelay')}
@@ -90,7 +90,7 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
                 </div>
             </div>
 
-            {/* Візуалізація черги затримок */}
+            {/* Delay queue visualization */}
             <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
                     {t('delays.activeQueue')}
@@ -121,7 +121,7 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
                 </p>
             </div>
 
-            {/* Елементи керування */}
+            {/* Action controls */}
             <div className="grid grid-cols-2 gap-2 mt-1">
                 <button
                     type="button"
@@ -141,4 +141,4 @@ export default function ScrapingDelays({ onSaveProfile, onLoadDefault }) {
 
         </div>
     );
-}
+}

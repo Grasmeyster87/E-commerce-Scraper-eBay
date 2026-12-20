@@ -1,6 +1,6 @@
 @echo off
-:: Запуск Google Chrome у режимі віддаленої відладки (Remote Debugging)
-:: Профіль браузера створюється локально у папці: %~dp0browser_profile
+:: Launch Google Chrome in Remote Debugging mode
+:: Browser profile is created locally at: %~dp0browser_profile
 echo ======================================================================
 echo Launching Chrome in Debugging Mode (Port 9222)...
 echo User Profile Directory: "%~dp0browser_profile"

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import puppeteer from 'puppeteer-extra'; // Використовуємо існуючий пакет для PDF
+import puppeteer from 'puppeteer-extra'; // Reuse existing package for PDF generation
 import PDFDocument from 'pdfkit';
 
 const __filename = fileURLToPath(import.meta.url);

@@ -1,5 +1,5 @@
 /**
- * Утиліта для очищення тексту від прихованих символів та зайвих пробілів
+ * Utility for stripping hidden zero-width characters and collapsing extra whitespace.
  */
 export function cleanText(str) {
     if (!str) return '';
@@ -10,14 +10,14 @@ export function cleanText(str) {
 }
 
 /**
- * Клас для парсингу та аналізу HTML-структури сторінки товару eBay.
- * Містить готові методи витягування ключових полів, галереї, опису від продавця.
+ * Parser class for analyzing the HTML structure of an eBay product detail page.
+ * Provides methods to extract key fields, gallery media, and seller description.
  */
 export class ProductParser {
     /**
-     * Основний метод: парсинг повної інформації про товар зі сторінки
-     * @param {Object} page - Інстанс сторінки Puppeteer
-     * @returns {Promise<Object>} Об'єкт з структурованими даними товару
+     * Primary method: parses full structured product details from a product page.
+     * @param {Object} page - Puppeteer page instance
+     * @returns {Promise<Object>} Structured product data object
      */
     static async parseProduct(page) {
         return await page.evaluate(() => {
@@ -29,7 +29,7 @@ export class ProductParser {
                     .trim();
             };
 
-            // 1. НАЗВА ТОВАРУ (TITLE)
+            // 1. PRODUCT TITLE
             const titleEl = 
                 document.querySelector('h1.x-item-title__mainTitle span.ux-textspans') ||
                 document.querySelector('h1.x-item-title__mainTitle') ||
@@ -37,7 +37,7 @@ export class ProductParser {
                 document.querySelector('h1');
             const title = clean(titleEl ? titleEl.textContent : '');
 
-            // 2. ЦІНА ТА ВАЛЮТА (PRICE)
+            // 2. PRICE AND CURRENCY
             const priceEl = 
                 document.querySelector('.x-price-primary .ux-textspans') ||
                 document.querySelector('.x-price-primary') ||
@@ -45,25 +45,25 @@ export class ProductParser {
                 document.querySelector('[itemprop="price"]');
             const price = clean(priceEl ? priceEl.textContent : '');
 
-            // Приблизна ціна у другій валюті (якщо є)
+            // Approximate price in secondary currency (if present)
             const approxPriceEl = document.querySelector('.x-price-approx .ux-textspans');
             const approxPrice = clean(approxPriceEl ? approxPriceEl.textContent : '');
 
-            // 3. СТАН ТОВАРУ (CONDITION)
+            // 3. ITEM CONDITION
             const conditionEl = 
                 document.querySelector('.x-item-condition-text .ux-textspans') ||
                 document.querySelector('.x-item-condition-value') ||
                 document.querySelector('[data-testid="x-item-condition"]');
             const condition = clean(conditionEl ? conditionEl.textContent : '');
 
-            // 4. НАЯВНІСТЬ / КІЛЬКІСТЬ (AVAILABILITY)
+            // 4. AVAILABILITY / QUANTITY
             const qtyEl = 
                 document.querySelector('.d-quantity__availability .ux-textspans') ||
                 document.querySelector('.d-quantity__availability') ||
                 document.querySelector('[data-testid="d-quantity__availability"]');
             const availability = clean(qtyEl ? qtyEl.textContent : '');
 
-            // 5. ДОСТАВКА (SHIPPING)
+            // 5. SHIPPING
             const shippingContainer = 
                 document.querySelector('.ux-labels-values--shipping') ||
                 document.querySelector('[data-testid="ux-labels-values--shipping"]');
@@ -79,13 +79,13 @@ export class ProductParser {
                 shipping = clean(altShipping ? altShipping.textContent : '');
             }
 
-            // 6. ПОВЕРНЕННЯ (RETURNS)
+            // 6. RETURNS
             const returnsEl = 
                 document.querySelector('.ux-labels-values--returns .ux-textspans') ||
                 document.querySelector('.ux-labels-values--returns');
             const returnsPolicy = clean(returnsEl ? returnsEl.textContent : '');
 
-            // 7. ПРОДАВЕЦЬ (SELLER)
+            // 7. SELLER
             const sellerNameEl = 
                 document.querySelector('.x-sellercard-atf__info__about-seller a span.ux-textspans') ||
                 document.querySelector('.x-sellercard-atf__info__about-seller a') ||
@@ -98,7 +98,7 @@ export class ProductParser {
             const positiveFeedbackEl = document.querySelector('.x-sellercard-atf__data-item .ux-textspans');
             const positiveFeedback = clean(positiveFeedbackEl ? positiveFeedbackEl.textContent : '');
 
-            // 8. ХАРАКТЕРИСТИКИ ТОВАРУ (ITEM SPECIFICS)
+            // 8. ITEM SPECIFICS
             const itemSpecifics = {};
             const specificSections = document.querySelectorAll('.ux-layout-section-evo__col, .ux-labels-values--itemSpecifics, [data-testid="ux-layout-section-evo"]');
             
@@ -116,7 +116,7 @@ export class ProductParser {
                 });
             });
 
-            // 9. МЕДІА ТА ПОСИЛАННЯ З ГАЛЕРЕЇ ТОВАРУ
+            // 9. MEDIA AND LINKS FROM PRODUCT GALLERY
             const images = new Set();
             const galleryLinks = new Map();
             const gallerySelector = [
@@ -192,7 +192,7 @@ export class ProductParser {
                 });
             });
 
-            // Головне зображення
+            // Main product image
             const mainImg = 
                 document.querySelector('.ux-image-filmstrip-carousel-item img') ||
                 document.querySelector('.ux-image-carousel-item img') ||
@@ -203,7 +203,7 @@ export class ProductParser {
                 addGalleryLink(mainImg.src, 'image');
             }
 
-            // Резервний збір зображень
+            // Fallback image collection
             const carouselImgs = document.querySelectorAll('.ux-image-filmstrip-carousel-item img, .ux-image-carousel-item img');
             carouselImgs.forEach(img => {
                 const src = img.getAttribute('src') || img.getAttribute('data-src');
@@ -213,7 +213,7 @@ export class ProductParser {
                 }
             });
 
-            // 10. КАТЕГОРІЇ (BREADCRUMBS)
+            // 10. CATEGORIES (BREADCRUMBS)
             const breadcrumbs = [];
             const bcElements = document.querySelectorAll('.breadcrumbs ul li a, nav.breadcrumbs a');
             bcElements.forEach(el => {
@@ -221,7 +221,7 @@ export class ProductParser {
                 if (text) breadcrumbs.push(text);
             });
 
-            // 11. ID ТОВАРУ (ITEM ID)
+            // 11. ITEM ID
             let itemId = '';
             const match = window.location.href.match(/\/itm\/(\d+)/);
             if (match) itemId = match[1];
@@ -250,14 +250,14 @@ export class ProductParser {
     }
 
     /**
-     * Парсинг опису товару від продавця (блок "Item description from the seller").
-     * Опис знаходиться всередині iframe#desc_ifr, тому потрібен окремий доступ через Frame API.
-     * @param {Object} page - Інстанс сторінки Puppeteer
-     * @returns {Promise<Object>} Об'єкт з текстом та HTML-вмістом опису
+     * Parses seller description ("Item description from the seller" block).
+     * The description lives inside iframe#desc_ifr, so it requires access via the Frame API.
+     * @param {Object} page - Puppeteer page instance
+     * @returns {Promise<Object>} Object containing description text, HTML, and structured table data
      */
     static async parseDescription(page) {
         try {
-            // Прокручуємо до блоку опису, щоб iframe з lazy-loading завантажився
+            // Scroll to the description block so the lazy-loaded iframe starts loading
             await page.evaluate(() => {
                 const descBlock = document.querySelector('.d-item-description, [data-testid="d-item-description"]');
                 if (descBlock) {
@@ -265,10 +265,10 @@ export class ProductParser {
                 }
             });
 
-            // Даємо час на завантаження iframe після скролу
+            // Wait for the iframe to load after scrolling
             await new Promise(resolve => setTimeout(resolve, 3000));
 
-            // Знаходимо iframe з описом
+            // Locate the description iframe
             const frameHandle = await page.$('iframe#desc_ifr');
             if (!frameHandle) {
                 return { text: '', html: '', structuredData: {} };
@@ -279,7 +279,7 @@ export class ProductParser {
                 return { text: '', html: '', structuredData: {} };
             }
 
-            // Чекаємо завантаження body у iframe
+            // Wait for the iframe body to load
             await frame.waitForSelector('body', { timeout: 10000 }).catch(() => {});
 
             const description = await frame.evaluate(() => {
@@ -295,8 +295,8 @@ export class ProductParser {
                 };
 
                 /**
-                 * Рекурсивно обходить DOM-дерево і конвертує HTML-структуру
-                 * у форматований текст зі збереженням переносів рядків.
+                 * Recursively traverses the DOM tree and converts HTML structure
+                 * into formatted plain text while preserving line breaks.
                  */
                 function htmlToFormattedText(node) {
                     if (!node) return '';

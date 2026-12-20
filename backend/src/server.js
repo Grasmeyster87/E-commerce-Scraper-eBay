@@ -15,7 +15,7 @@ import { BrowserService } from './services/browser.js';
 const app = express();
 const PORT = process.env.PORT || 5050;
 
-// Захист від несподіваного аварійного завершення бекенду з детальним логуванням
+// Prevent unexpected backend crashes with detailed logging
 process.on('uncaughtException', (err) => {
     console.error('💥 [BACKEND] Uncaught Exception:', err);
 });
@@ -45,13 +45,11 @@ app.post('/api/scrape', async (req, res) => {
         scrapeProductPages = true,
         saveProductHtml = false,
         saveProductMedia = false,
-        scrapeWithoutGB = false,
-        scrapeWithGBFP = false,
         deferProductScraping = false,
     } = req.body;
     try {
         console.log(
-            `🚀 Backend received -> Action: [${action.toUpperCase()}] | Table: ${activeTable || 'None'} | ScrapeProducts: ${scrapeProductPages} | SaveHtml: ${saveProductHtml} | SaveMedia: ${saveProductMedia} | WithoutGB: ${scrapeWithoutGB} | WithGBFP: ${scrapeWithGBFP} | DeferProducts: ${deferProductScraping}`,
+            `🚀 Backend received -> Action: [${action.toUpperCase()}] | Table: ${activeTable || 'None'} | ScrapeProducts: ${scrapeProductPages} | SaveHtml: ${saveProductHtml} | SaveMedia: ${saveProductMedia} | DeferProducts: ${deferProductScraping}`,
         );
 
         // Collect raw data from the website
@@ -63,13 +61,12 @@ app.post('/api/scrape', async (req, res) => {
             itemsPerPage,
             pageDelays,
             currentPage,
-            { scrapeWithoutGB, scrapeWithGBFP },
         );
 
         // Process the cards
         const processedCards = CardService.processRawData(result.data);
 
-        // Якщо це новий пошук і знайдено 0 карток — не створюємо порожню таблицю, повертаємо діагностику
+        // If a new search yields 0 cards, do not create an empty table and return diagnostics
         if (action === 'search' && processedCards.length === 0) {
             console.warn(
                 `⚠️ [SCRAPE] Початковий пошук повернув 0 карток! Діагностика:`,
@@ -123,9 +120,9 @@ app.post('/api/scrape', async (req, res) => {
             }
         }
 
-        // Скрапінг сторінок кожного товару (якщо опція увімкнена і не передана для інтерактивного модального вікна)
+        // Scrape each product detail page (if enabled and not deferred to the interactive modal)
         if (scrapeProductPages && processedCards.length > 0 && !deferProductScraping) {
-            console.log(`🛍️ Початок скрапінгу детальних сторінок для ${processedCards.length} товарів...`);
+            console.log(`🛍️ Starting detailed page scraping for ${processedCards.length} products...`);
             await ProductScraperService.scrapeProductsForCards(
                 processedCards,
                 tableName,
@@ -134,8 +131,6 @@ app.post('/api/scrape', async (req, res) => {
                     saveProductHtml,
                     saveProductMedia,
                     pageDelays,
-                    scrapeWithoutGB,
-                    scrapeWithGBFP,
                 },
             );
         }
@@ -298,7 +293,7 @@ app.delete('/api/tables/:tableName', async (req, res) => {
         return res.status(400).json({ error: 'Invalid table name' });
     }
 
-    // Скасовуємо активні фонові завдання для цієї таблиці перед її видаленням
+    // Cancel active background jobs for this table before dropping it
     const activeJobPromises = [];
     Object.values(ProductScraperService.jobs).forEach((job) => {
         if (job && job.tableName === tableName && !job.isDone) {
@@ -331,7 +326,7 @@ app.delete('/api/tables/:tableName', async (req, res) => {
 
         await SettingsDBService.deleteTableMetadata(tableName).catch(() => {});
 
-        // Видаляємо папку зі збереженими файлами таблиці, якщо вона існує
+        // Delete the folder containing saved files for this table, if it exists
         const dbDir = path.dirname(DBService.getDbPath(dbSettings));
         const foldersToRemove = [
             path.join(dbDir, `${tableName}_goods`),
@@ -464,8 +459,6 @@ app.post('/api/scrape-existing/start', async (req, res) => {
         saveProductHtml,
         saveProductMedia,
         pageDelays,
-        scrapeWithoutGB = false,
-        scrapeWithGBFP = false,
     } = req.body;
     if (!tableName) return res.status(400).json({ error: 'Table name is required' });
 
@@ -490,8 +483,6 @@ app.post('/api/scrape-existing/start', async (req, res) => {
             saveProductHtml,
             saveProductMedia,
             pageDelays,
-            scrapeWithoutGB,
-            scrapeWithGBFP,
         },
     ).catch(console.error);
 
@@ -533,7 +524,7 @@ app.get('/api/scrape-existing/stream/:jobId', (req, res) => {
 
     job.res = res;
 
-    // Негайно відправляємо вже буферизовані події, які могли виникнути до підключення EventSource
+    // Immediately flush buffered events that may have occurred before EventSource connected
     if (Array.isArray(job.eventHistory) && job.eventHistory.length > 0) {
         for (const evt of job.eventHistory) {
             res.write(`data: ${JSON.stringify(evt)}\n\n`);

@@ -1,29 +1,29 @@
 #!/usr/bin/env node
 /**
- * Скрипт для отримання всіх комітів (git log) по всіх гілках репозиторію.
+ * Script to retrieve all commits (git log) across repository branches.
  *
- * Використання:
- *   node get-all-commits.js [шлях_до_репозиторію] [--json] [--out=file.txt] [--remote] [--branches=b1,b2,...] [--all-branches]
+ * Usage:
+ *   node get-all-commits.cjs [repo_path] [--json] [--out=file.txt] [--remote] [--branches=b1,b2,...] [--all-branches]
  *
- * Приклади:
- *   node get-all-commits.js                     // поточна папка, гілки за замовчуванням (див. DEFAULT_BRANCHES)
- *   node get-all-commits.js ../my-repo           // вказаний репозиторій
- *   node get-all-commits.js --remote             // шукати гілки серед origin/*, якщо локально їх немає
- *   node get-all-commits.js --json               // вивід у форматі JSON
- *   node get-all-commits.js --out=commits.txt    // зберегти результат у файл
- *   node get-all-commits.js --branches=main,develop,feature/x
- *                                                 // явно вказати список гілок
- *   node get-all-commits.js --all-branches        // старий режим: усі гілки репозиторію
+ * Examples:
+ *   node get-all-commits.cjs                     // current directory, default branches (see DEFAULT_BRANCHES)
+ *   node get-all-commits.cjs ../my-repo           // specified repository
+ *   node get-all-commits.cjs --remote             // look up branches in origin/* if missing locally
+ *   node get-all-commits.cjs --json               // JSON output format
+ *   node get-all-commits.cjs --out=commits.txt    // write output to a file
+ *   node get-all-commits.cjs --branches=main,develop,feature/x
+ *                                                 // explicitly specify branch list
+ *   node get-all-commits.cjs --all-branches       // legacy mode: all branches in repository
  */
 
 const { execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
-// Гілки, які використовуються, якщо не вказано --branches і не вказано --all-branches
+// Default branches used when neither --branches nor --all-branches is provided
 const DEFAULT_BRANCHES = ['main', 'develop', 'feature/backend-api', 'feature/frontend-ui'];
 
-// --- Розбір аргументів командного рядка ---
+// --- Parse command-line arguments ---
 const args = process.argv.slice(2);
 const flags = {
   json: args.includes('--json'),
@@ -54,7 +54,7 @@ function run(cmd) {
   return execSync(cmd, { cwd: REPO_PATH, encoding: 'utf-8', maxBuffer: 1024 * 1024 * 100 });
 }
 
-// --- Перевірка, що це git-репозиторій ---
+// --- Verify target directory is a git repository ---
 try {
   run('git rev-parse --is-inside-work-tree');
 } catch (e) {
@@ -62,7 +62,7 @@ try {
   process.exit(1);
 }
 
-// --- Отримання повного списку існуючих гілок (локальних і, за потреби, remote) ---
+// --- Fetch full list of existing branches (local and optionally remote) ---
 function getAllExistingBranches() {
   const refType = flags.remote ? '--all' : '--list';
   const raw = run(`git branch ${refType} --format="%(refname:short)"`);
@@ -70,11 +70,11 @@ function getAllExistingBranches() {
     .split('\n')
     .map((b) => b.trim())
     .filter(Boolean)
-    // прибираємо технічний вказівник HEAD -> origin/main
+    // Exclude symbolic pointer HEAD -> origin/main
     .filter((b) => !b.includes('HEAD ->') && b !== 'HEAD');
 }
 
-// Перевіряє, чи існує гілка (локально, або як origin/branch)
+// Checks whether a branch exists locally or as origin/branch
 function resolveBranchRef(existing, name) {
   if (existing.includes(name)) return name;
   const remoteName = `origin/${name}`;
@@ -82,11 +82,11 @@ function resolveBranchRef(existing, name) {
   return null;
 }
 
-// --- Визначення, які гілки обробляти ---
+// --- Determine which branches to process ---
 function getBranches() {
   const existing = getAllExistingBranches();
 
-  // Режим "усі гілки" (старий режим)
+  // "All branches" mode (legacy mode)
   if (flags.allBranches) {
     return existing;
   }
@@ -106,8 +106,8 @@ function getBranches() {
   return resolved;
 }
 
-// --- Формат для git log ---
-// Використовуємо унікальні розділювачі, щоб безпечно парсити багаторядкові повідомлення
+// --- git log output format ---
+// Use unique control-character delimiters to safely parse multi-line commit messages
 const FIELD_SEP = '\u0001';
 const RECORD_SEP = '\u0002';
 const LOG_FORMAT = `--pretty=format:%H${FIELD_SEP}%an${FIELD_SEP}%ae${FIELD_SEP}%ad${FIELD_SEP}%s${FIELD_SEP}%b${RECORD_SEP}`;
@@ -139,7 +139,7 @@ function getCommitsForBranch(branch) {
     });
 }
 
-// --- Основна логіка ---
+// --- Main logic ---
 function main() {
   const branches = getBranches();
 
@@ -151,7 +151,7 @@ function main() {
   console.error(`Знайдено гілок: ${branches.length}`);
 
   const allCommits = [];
-  const seenHashes = new Set(); // щоб уникнути дублікатів (той самий коміт у кількох гілках)
+  const seenHashes = new Set(); // Deduplicate commits shared across multiple branches
 
   for (const branch of branches) {
     const commits = getCommitsForBranch(branch);
@@ -164,7 +164,7 @@ function main() {
     console.error(`  - ${branch}: ${commits.length} комітів`);
   }
 
-  // Сортуємо за датою (від найновіших)
+  // Sort by date (newest first)
   allCommits.sort((a, b) => new Date(b.date) - new Date(a.date));
 
   let output;

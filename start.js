@@ -1,4 +1,4 @@
-// start.js (в корені проекту)
+// start.js (project root)
 /*import { createServer } from 'net';
 import { writeFileSync } from 'fs';
 import { spawn } from 'child_process';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Функція пошуку вільного порту
+// Helper to find an available port
 const getFreePort = (startPort) =>
     new Promise((resolve) => {
         const server = createServer();
@@ -21,7 +21,7 @@ const getFreePort = (startPort) =>
 async function startServers() {
     console.log('🔍 Шукаємо вільні порти...');
 
-    // Шукаємо порти починаючи з дефолтних
+    // Start searching from default ports
     const backendPort = await getFreePort(5001);
     const frontendPort = await getFreePort(5173);
 
@@ -29,12 +29,12 @@ async function startServers() {
         `✅ Знайдено порти: Backend -> ${backendPort}, Frontend -> ${frontendPort}`,
     );
 
-    // 1. Записуємо порти у конфіги (.env)
+    // 1. Write selected ports to config files (.env)
     const backendEnvPath = path.join(__dirname, 'backend', '.env');
     const frontendEnvPath = path.join(__dirname, 'frontend', '.env');
 
     writeFileSync(backendEnvPath, `PORT=${backendPort}\n`);
-    // Vite вимагає префікс VITE_ для публічних змінних
+    // Vite requires the VITE_ prefix for public environment variables
     writeFileSync(
         frontendEnvPath,
         `VITE_BACKEND_URL=http://localhost:${backendPort}\n`,
@@ -42,9 +42,9 @@ async function startServers() {
 
     console.log('📝 Файли .env оновлено!');
 
-    // 2. Запускаємо Backend (передаємо команду рядком)
+    // 2. Start Backend (command passed as string)
     console.log('🚀 Запуск Backend...');
-    // Замість stdio: 'inherit' робимо так:
+    // Instead of stdio: 'inherit', forward streams with prefixes:
     const backendProcess = spawn('npm run dev', {
         cwd: path.join(__dirname, 'backend'),
         shell: true,
@@ -69,7 +69,7 @@ async function startServers() {
         process.stderr.write(`\x1b[31m[FRONTEND ERROR]\x1b[0m ${data}`),
     );
 
-    // Обробка закриття терміналу (вбиваємо обидва процеси)
+    // Handle terminal shutdown (stop both processes)
     process.on('SIGINT', () => {
         console.log('\n🛑 Зупинка серверів...');
         backendProcess.kill();
@@ -80,7 +80,7 @@ async function startServers() {
 
 startServers();*/
 
-// start.js (в корені проекту)
+// start.js (project root)
 import { createServer } from 'net';
 import { writeFileSync } from 'fs';
 import { spawn } from 'child_process';
@@ -89,7 +89,7 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Функція пошуку вільного порту
+// Helper to find an available port
 const getFreePort = (startPort) =>
     new Promise((resolve) => {
         const server = createServer();
@@ -103,17 +103,17 @@ const getFreePort = (startPort) =>
 async function startServers() {
     console.log('🔍 Шукаємо вільні порти...');
 
-    // 1. Починаємо пошук для бекенду з 5050 (оминаємо проблемний діапазон Windows)
+    // 1. Start backend port search at 5050 (avoids problematic Windows reserved range)
     const backendPort = await getFreePort(5050);
 
-    // 2. Фронтенд починає шукати з 5173 АБО з наступного після бекенду (щоб гарантовано не було збігів)
+    // 2. Start frontend port search at 5173 or after backend port to guarantee no collision
     const frontendPort = await getFreePort(Math.max(5173, backendPort + 1));
 
     console.log(
         `✅ Знайдено порти: Backend -> ${backendPort}, Frontend -> ${frontendPort}`,
     );
 
-    // Записуємо порти у конфіги (.env)
+    // Write selected ports to config files (.env)
     const backendEnvPath = path.join(__dirname, 'backend', '.env');
     const frontendEnvPath = path.join(__dirname, 'frontend', '.env');
 
@@ -125,7 +125,7 @@ async function startServers() {
 
     console.log('📝 Файли .env оновлено!');
 
-    // Запускаємо Backend
+    // Start Backend
     console.log('🚀 Запуск Backend...');
     const backendProcess = spawn('npm run dev', {
         cwd: path.join(__dirname, 'backend'),
@@ -139,7 +139,7 @@ async function startServers() {
         process.stderr.write(`\x1b[31m[BACKEND ERROR]\x1b[0m ${data}`),
     );
 
-    // Запускаємо Frontend
+    // Start Frontend
     const frontendProcess = spawn(`npm run dev -- --port ${frontendPort}`, {
         cwd: path.join(__dirname, 'frontend'),
         shell: true,
@@ -152,7 +152,7 @@ async function startServers() {
         process.stderr.write(`\x1b[31m[FRONTEND ERROR]\x1b[0m ${data}`),
     );
 
-    // Обробка закриття терміналу (вбиваємо обидва процеси)
+    // Handle terminal shutdown (stop both processes)
     process.on('SIGINT', () => {
         console.log('\n🛑 Зупинка серверів...');
         backendProcess.kill();

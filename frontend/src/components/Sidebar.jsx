@@ -40,10 +40,6 @@ export default function Sidebar({
     handleDeleteActiveTable,
     handleCheckLinks,
     handleScrapeExistingTable,
-    scrapeWithoutGB = false,
-    setScrapeWithoutGB,
-    scrapeWithGBFP = false,
-    setScrapeWithGBFP,
 }) {
     const { t } = useTranslation();
 
@@ -466,52 +462,6 @@ export default function Sidebar({
                                     ? t('sidebar.clearingProfile')
                                     : t('sidebar.clearBrowserProfile')}
                             </button>
-
-                            <hr className="border-slate-800/60" />
-
-                            {/* Scraping without GB Toggle */}
-                            <div className="bg-slate-950/60 border border-slate-900 p-3 rounded-xl flex items-center justify-between">
-                                <div className="pr-2">
-                                    <p className="text-xs font-mono text-slate-300">
-                                        {t('sidebar.scrapeWithoutGB')}
-                                    </p>
-                                    <p className="text-[9px] font-mono text-slate-600">
-                                        {t('sidebar.scrapeWithoutGBSubtitle')}
-                                    </p>
-                                </div>
-                                <input
-                                    type="checkbox"
-                                    checked={scrapeWithoutGB}
-                                    onChange={(e) => {
-                                        const val = e.target.checked;
-                                        setScrapeWithoutGB && setScrapeWithoutGB(val);
-                                        if (val && setScrapeWithGBFP) setScrapeWithGBFP(false);
-                                    }}
-                                    className="w-4 h-4 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-indigo-500 cursor-pointer"
-                                />
-                            </div>
-
-                            {/* Scraping with GBFP Toggle */}
-                            <div className="bg-slate-950/60 border border-slate-900 p-3 rounded-xl flex items-center justify-between">
-                                <div className="pr-2">
-                                    <p className="text-xs font-mono text-slate-300">
-                                        {t('sidebar.scrapeWithGBFP')}
-                                    </p>
-                                    <p className="text-[9px] font-mono text-slate-600">
-                                        {t('sidebar.scrapeWithGBFPSubtitle')}
-                                    </p>
-                                </div>
-                                <input
-                                    type="checkbox"
-                                    checked={scrapeWithGBFP}
-                                    onChange={(e) => {
-                                        const val = e.target.checked;
-                                        setScrapeWithGBFP && setScrapeWithGBFP(val);
-                                        if (val && setScrapeWithoutGB) setScrapeWithoutGB(false);
-                                    }}
-                                    className="w-4 h-4 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-indigo-500 cursor-pointer"
-                                />
-                            </div>
                         </div>
                     )}
                 </div>
@@ -563,7 +513,7 @@ export default function Sidebar({
                                 console.log(
                                     'Delay profile fallback restored to global defaults.',
                                 );
-                                // Тут ти також можеш додати логіку застосування дефолтних пауз до стейту App.jsx
+                                // Hook for applying default delays to App.jsx state if needed
                             }}
                         />
                     )}
