@@ -11,6 +11,9 @@ import { SettingsDBService } from './utils/settingsDbService.js';
 import { LinkChecker } from './utils/linkChecker.js';
 import { ProductScraperService } from './services/productScraperService.js';
 import { BrowserService } from './services/browser.js';
+import { getMongoSettings, getMongoCredentials, updateEnvFile } from './utils/envService.js';
+import { MongoDBService } from './utils/mongoDbService.js';
+import { AtlasDBService } from './utils/atlasDbService.js';
 
 const app = express();
 const PORT = process.env.PORT || 5050;
@@ -634,6 +637,135 @@ app.post('/api/save', async (req, res) => {
 
         res.json(result);
     } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// ==========================================
+// MONGODB & ATLAS SETTINGS AND EXPORT ROUTES
+// ==========================================
+
+// GET: Retrieve MongoDB and Atlas connection configuration from backend/.env (passwords masked)
+app.get('/api/settings/mongodb', (req, res) => {
+    try {
+        const settings = getMongoSettings();
+        res.json({ success: true, ...settings });
+    } catch (error) {
+        console.error('❌ Error reading MongoDB settings:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Save MongoDB and Atlas connection configuration into backend/.env
+app.post('/api/settings/mongodb', (req, res) => {
+    const { local = {}, atlas = {} } = req.body || {};
+    try {
+        const existingLocal = getMongoCredentials('local');
+        const existingAtlas = getMongoCredentials('atlas');
+
+        const nextLocalPassword =
+            local.clearPassword === true
+                ? ''
+                : local.password !== undefined && local.password !== ''
+                  ? String(local.password)
+                  : existingLocal.password;
+
+        const nextAtlasPassword =
+            atlas.clearPassword === true
+                ? ''
+                : atlas.password !== undefined && atlas.password !== ''
+                  ? String(atlas.password)
+                  : existingAtlas.password;
+
+        updateEnvFile({
+            MONGODB_ENABLED: local.enabled ? 'true' : 'false',
+            MONGODB_USER: local.user !== undefined ? String(local.user).trim() : existingLocal.user,
+            MONGODB_PASSWORD: nextLocalPassword,
+            MONGODB_URI: local.uri !== undefined ? String(local.uri).trim() : existingLocal.uri,
+            ATLAS_ENABLED: atlas.enabled ? 'true' : 'false',
+            ATLAS_USER: atlas.user !== undefined ? String(atlas.user).trim() : existingAtlas.user,
+            ATLAS_PASSWORD: nextAtlasPassword,
+            ATLAS_URI: atlas.uri !== undefined ? String(atlas.uri).trim() : existingAtlas.uri,
+        });
+
+        const settings = getMongoSettings();
+        res.json({ success: true, ...settings });
+    } catch (error) {
+        console.error('❌ Error saving MongoDB settings:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Test connection to local MongoDB or MongoDB Atlas
+app.post('/api/settings/mongodb/test', async (req, res) => {
+    const { target, config } = req.body || {};
+    try {
+        if (target !== 'local' && target !== 'atlas') {
+            return res.status(400).json({ success: false, error: 'Invalid target' });
+        }
+
+        const existing = getMongoCredentials(target);
+        const overrides = config
+            ? {
+                  user: config.user !== undefined ? String(config.user).trim() : existing.user,
+                  password:
+                      config.clearPassword === true
+                          ? ''
+                          : config.password !== undefined && config.password !== ''
+                            ? String(config.password)
+                            : existing.password,
+                  uri: config.uri !== undefined ? String(config.uri).trim() : existing.uri,
+              }
+            : null;
+
+        const result =
+            target === 'atlas'
+                ? await AtlasDBService.testConnection(overrides)
+                : await MongoDBService.testConnection(overrides);
+
+        res.json(result);
+    } catch (error) {
+        console.error(`❌ MongoDB (${target}) connection test failed:`, error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// Helper to fetch and flatten active cards for MongoDB / Atlas export
+async function prepareTableDataForMongo(dbSettings, tableName, visualizerLayout) {
+    const allActiveCards = await DBService.getAllActiveCards(dbSettings, tableName);
+    const tableData =
+        visualizerLayout === 'structural_for_standart_date'
+            ? CardService.extractStandardTableData(allActiveCards)
+            : CardService.extractTableData(allActiveCards);
+
+    if (!tableData || tableData.length === 0) {
+        throw new Error('No active cards available for export');
+    }
+    return tableData;
+}
+
+// POST: Save active table data to local MongoDB
+app.post('/api/save/mongodb', async (req, res) => {
+    const { dbSettings, tableName, visualizerLayout } = req.body || {};
+    try {
+        const tableData = await prepareTableDataForMongo(dbSettings, tableName, visualizerLayout);
+        const result = await MongoDBService.saveToMongoDB(tableData, tableName);
+        res.json(result);
+    } catch (error) {
+        console.error('❌ Local MongoDB export error:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Save active table data to MongoDB Atlas
+app.post('/api/save/atlas', async (req, res) => {
+    const { dbSettings, tableName, visualizerLayout } = req.body || {};
+    try {
+        const tableData = await prepareTableDataForMongo(dbSettings, tableName, visualizerLayout);
+        const result = await AtlasDBService.saveToAtlas(tableData, tableName);
+        res.json(result);
+    } catch (error) {
+        console.error('❌ MongoDB Atlas export error:', error.message);
         res.status(500).json({ success: false, error: error.message });
     }
 });

@@ -21,6 +21,7 @@ frontend/dist-ssr/
 frontend/*.local
 frontend/.env
 frontend/.env.*.local
+test_connect_MongoDB/
 
 # --- IDE (VS Code / JetBrains) ---
 .vscode/
