@@ -744,12 +744,13 @@ async function prepareTableDataForMongo(dbSettings, tableName, visualizerLayout)
     return tableData;
 }
 
-// POST: Save active table data to local MongoDB
+// POST: Save active table data + _goods table to local MongoDB
 app.post('/api/save/mongodb', async (req, res) => {
     const { dbSettings, tableName, visualizerLayout } = req.body || {};
     try {
         const tableData = await prepareTableDataForMongo(dbSettings, tableName, visualizerLayout);
-        const result = await MongoDBService.saveToMongoDB(tableData, tableName);
+        const goodsData = await DBService.getProductDetailsList(dbSettings, tableName);
+        const result = await MongoDBService.saveToMongoDB(tableData, tableName, null, goodsData);
         res.json(result);
     } catch (error) {
         console.error('❌ Local MongoDB export error:', error.message);
@@ -757,15 +758,231 @@ app.post('/api/save/mongodb', async (req, res) => {
     }
 });
 
-// POST: Save active table data to MongoDB Atlas
+// POST: Save active table data + _goods table to MongoDB Atlas
 app.post('/api/save/atlas', async (req, res) => {
     const { dbSettings, tableName, visualizerLayout } = req.body || {};
     try {
         const tableData = await prepareTableDataForMongo(dbSettings, tableName, visualizerLayout);
-        const result = await AtlasDBService.saveToAtlas(tableData, tableName);
+        const goodsData = await DBService.getProductDetailsList(dbSettings, tableName);
+        const result = await AtlasDBService.saveToAtlas(tableData, tableName, null, goodsData);
         res.json(result);
     } catch (error) {
         console.error('❌ MongoDB Atlas export error:', error.message);
         res.status(500).json({ success: false, error: error.message });
     }
+});
+
+// ==========================================
+// LOCAL PRODUCT CARD VIEWER & MEDIA ROUTES
+// ==========================================
+
+const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.svg', '.avif']);
+const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogg', '.avi']);
+const DOC_EXTS = new Set(['.pdf', '.ppt', '.pptx', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.csv']);
+
+function isSafeSegment(seg) {
+    if (!seg || typeof seg !== 'string') return false;
+    if (seg === '.' || seg === '..') return false;
+    return !/[\\/\0]/.test(seg) && !seg.includes('..');
+}
+
+function isInsideDirectory(targetPath, rootDir) {
+    const resolvedRoot = path.resolve(rootDir);
+    const resolvedTarget = path.resolve(targetPath);
+    return resolvedTarget.startsWith(resolvedRoot + path.sep);
+}
+
+function resolveGoodsRoot(dbSettings, tableName) {
+    const dbDir = path.dirname(DBService.getDbPath(dbSettings));
+    const primary = path.join(dbDir, `${tableName}_goods`);
+    if (fs.existsSync(primary)) return primary;
+    const legacy = path.join(dbDir, `${tableName}_товари`);
+    if (fs.existsSync(legacy)) return legacy;
+    return primary;
+}
+
+function sanitizeProductFolderTitle(title, cardId) {
+    return (
+        String(title || cardId || '')
+            .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .substring(0, 80) || String(cardId || '')
+    );
+}
+
+function classifyMediaFile(ext) {
+    const lower = ext.toLowerCase();
+    if (IMAGE_EXTS.has(lower)) return 'image';
+    if (VIDEO_EXTS.has(lower)) return 'video';
+    if (DOC_EXTS.has(lower)) return 'document';
+    return 'other';
+}
+
+function buildDbSettingsFromQuery(query) {
+    if (query?.source === 'custom' && query?.customPath) {
+        return { source: 'custom', customPath: String(query.customPath) };
+    }
+    return { source: 'default' };
+}
+
+function buildDbQueryParams(dbSettings) {
+    if (dbSettings?.source === 'custom' && dbSettings?.customPath) {
+        return `&source=custom&customPath=${encodeURIComponent(dbSettings.customPath)}`;
+    }
+    return '';
+}
+
+function locateProductFolder(goodsRoot, product, cardId) {
+    if (!fs.existsSync(goodsRoot)) return null;
+
+    // 1. Trust explicit mediaFolderPath / htmlFilePath if they reside inside goodsRoot
+    if (product?.mediaFolderPath) {
+        const candidateDir = path.dirname(path.resolve(product.mediaFolderPath));
+        if (isInsideDirectory(candidateDir, goodsRoot) && fs.existsSync(candidateDir)) {
+            return candidateDir;
+        }
+    }
+    if (product?.htmlFilePath) {
+        const candidateDir = path.dirname(path.resolve(product.htmlFilePath));
+        if (isInsideDirectory(candidateDir, goodsRoot) && fs.existsSync(candidateDir)) {
+            return candidateDir;
+        }
+    }
+
+    // 2. Fallback to sanitized title matching ProductScraperService
+    const safeTitle = sanitizeProductFolderTitle(product?.title, cardId);
+    if (safeTitle) {
+        const exactCandidate = path.join(goodsRoot, safeTitle);
+        if (isInsideDirectory(exactCandidate, goodsRoot) && fs.existsSync(exactCandidate)) {
+            return exactCandidate;
+        }
+        // Prefix fallback in case directory name differs slightly in trailing whitespace/punctuation
+        try {
+            const entries = fs.readdirSync(goodsRoot, { withFileTypes: true });
+            const trimmedPrefix = safeTitle.slice(0, 40).toLowerCase();
+            const match = entries.find(
+                (entry) =>
+                    entry.isDirectory() &&
+                    trimmedPrefix.length >= 8 &&
+                    entry.name.toLowerCase().startsWith(trimmedPrefix),
+            );
+            if (match) {
+                return path.join(goodsRoot, match.name);
+            }
+        } catch {}
+    }
+
+    return null;
+}
+
+// POST: Fetch single product card details from _goods table + local media file list
+app.post('/api/products/detail', async (req, res) => {
+    const { dbSettings, tableName, cardId } = req.body || {};
+    if (!tableName || !/^tbl_[a-zA-Z0-9_]+$/.test(tableName) || !cardId) {
+        return res.status(400).json({ success: false, error: 'Invalid tableName or cardId' });
+    }
+
+    try {
+        const [card, detailResult] = await Promise.all([
+            DBService.getCardById(dbSettings, tableName, cardId),
+            DBService.getProductDetailsByCardId(dbSettings, tableName, cardId),
+        ]);
+
+        const { product, goodsTableName, tableExists } = detailResult;
+        const goodsRoot = resolveGoodsRoot(dbSettings, tableName);
+        const productFolder = product ? locateProductFolder(goodsRoot, product, cardId) : null;
+        const productFolderName = productFolder ? path.basename(productFolder) : null;
+        const dbQuery = buildDbQueryParams(dbSettings);
+
+        const mediaFiles = [];
+        if (productFolder && productFolderName) {
+            const mediaDir = path.join(productFolder, 'media');
+            if (isInsideDirectory(mediaDir, goodsRoot) && fs.existsSync(mediaDir)) {
+                const entries = fs.readdirSync(mediaDir, { withFileTypes: true });
+                for (const entry of entries) {
+                    if (!entry.isFile() || !isSafeSegment(entry.name)) continue;
+                    const fullPath = path.join(mediaDir, entry.name);
+                    const stat = fs.statSync(fullPath);
+                    const ext = path.extname(entry.name).toLowerCase();
+                    mediaFiles.push({
+                        name: entry.name,
+                        size: stat.size,
+                        ext,
+                        kind: classifyMediaFile(ext),
+                        url: `/api/products/media?table=${encodeURIComponent(tableName)}&folder=${encodeURIComponent(productFolderName)}&file=${encodeURIComponent(entry.name)}${dbQuery}`,
+                    });
+                }
+                mediaFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+            }
+        }
+
+        const localHtmlPath =
+            productFolder && isInsideDirectory(path.join(productFolder, 'product.html'), goodsRoot)
+                ? path.join(productFolder, 'product.html')
+                : null;
+        const hasLocalHtml = Boolean(localHtmlPath && fs.existsSync(localHtmlPath));
+        const localHtmlUrl =
+            hasLocalHtml && productFolderName
+                ? `/api/products/html?table=${encodeURIComponent(tableName)}&folder=${encodeURIComponent(productFolderName)}${dbQuery}`
+                : null;
+
+        res.json({
+            success: true,
+            tableName,
+            goodsTableName,
+            tableExists,
+            card,
+            product,
+            productFolderName,
+            mediaFiles,
+            hasLocalHtml,
+            localHtmlUrl,
+        });
+    } catch (error) {
+        console.error('❌ Error fetching product detail:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// GET: Stream a local product media file safely
+app.get('/api/products/media', (req, res) => {
+    const tableName = String(req.query.table || '');
+    const folder = String(req.query.folder || '');
+    const file = String(req.query.file || '');
+
+    if (!/^tbl_[a-zA-Z0-9_]+$/.test(tableName) || !isSafeSegment(folder) || !isSafeSegment(file)) {
+        return res.status(400).send('Invalid parameters');
+    }
+
+    const dbSettings = buildDbSettingsFromQuery(req.query);
+    const goodsRoot = resolveGoodsRoot(dbSettings, tableName);
+    const filePath = path.join(goodsRoot, folder, 'media', file);
+
+    if (!isInsideDirectory(filePath, goodsRoot) || !fs.existsSync(filePath)) {
+        return res.status(404).send('Media file not found');
+    }
+
+    res.sendFile(path.resolve(filePath));
+});
+
+// GET: Stream saved product.html safely
+app.get('/api/products/html', (req, res) => {
+    const tableName = String(req.query.table || '');
+    const folder = String(req.query.folder || '');
+
+    if (!/^tbl_[a-zA-Z0-9_]+$/.test(tableName) || !isSafeSegment(folder)) {
+        return res.status(400).send('Invalid parameters');
+    }
+
+    const dbSettings = buildDbSettingsFromQuery(req.query);
+    const goodsRoot = resolveGoodsRoot(dbSettings, tableName);
+    const filePath = path.join(goodsRoot, folder, 'product.html');
+
+    if (!isInsideDirectory(filePath, goodsRoot) || !fs.existsSync(filePath)) {
+        return res.status(404).send('Saved HTML not found');
+    }
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.sendFile(path.resolve(filePath));
 });

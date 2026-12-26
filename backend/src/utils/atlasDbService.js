@@ -5,6 +5,7 @@ import {
     getMongoCredentials,
     maskMongoUri,
     sanitizeCollectionName,
+    sanitizeForMongo,
 } from './envService.js';
 
 // Ensure SRV lookup works reliably on networks/OS where default DNS struggles with mongodb+srv://
@@ -34,7 +35,7 @@ export class AtlasDBService {
         });
     }
 
-    static async saveToAtlas(data, tableName, overrides = null) {
+    static async saveToAtlas(data, tableName, overrides = null, goodsData = []) {
         if (!Array.isArray(data) || data.length === 0) {
             return { success: false, error: 'No data to save' };
         }
@@ -55,7 +56,7 @@ export class AtlasDBService {
             const savedAt = new Date().toISOString();
 
             const operations = data.map((row, idx) => {
-                const record = { ...row, _updatedAt: savedAt };
+                const record = { ...sanitizeForMongo(row), _updatedAt: savedAt };
                 const filterKey =
                     row.ID !== undefined && row.ID !== null && String(row.ID).trim() !== ''
                         ? { ID: String(row.ID) }
@@ -71,7 +72,48 @@ export class AtlasDBService {
             });
 
             const result = await collection.bulkWrite(operations);
+
+            let goodsCollectionName = null;
+            let goodsUpsertedCount = 0;
+            let goodsModifiedCount = 0;
+            let goodsTotalProcessed = 0;
+
+            if (Array.isArray(goodsData) && goodsData.length > 0) {
+                goodsCollectionName = sanitizeCollectionName(`${tableName}_goods`);
+                if (!(await db.listCollections({ name: goodsCollectionName }).hasNext())) {
+                    await db.createCollection(goodsCollectionName);
+                }
+
+                const goodsCollection = db.collection(goodsCollectionName);
+                const goodsOps = goodsData.map((item, idx) => {
+                    const record = { ...sanitizeForMongo(item), _updatedAt: savedAt };
+                    const filterKey =
+                        item.card_id !== undefined && item.card_id !== null && String(item.card_id).trim() !== ''
+                            ? { card_id: String(item.card_id) }
+                            : item.itemId !== undefined && item.itemId !== null && String(item.itemId).trim() !== ''
+                              ? { itemId: String(item.itemId) }
+                              : { _fallbackIndex: idx };
+
+                    return {
+                        updateOne: {
+                            filter: filterKey,
+                            update: { $set: record },
+                            upsert: true,
+                        },
+                    };
+                });
+
+                const goodsResult = await goodsCollection.bulkWrite(goodsOps);
+                goodsUpsertedCount = goodsResult.upsertedCount;
+                goodsModifiedCount = goodsResult.modifiedCount;
+                goodsTotalProcessed = goodsData.length;
+            }
+
             const maskedUri = maskMongoUri(uri);
+            const mainSummary = `${DEFAULT_DB_NAME}.${collectionName} (+${result.upsertedCount} / ~${result.modifiedCount})`;
+            const goodsSummary = goodsCollectionName
+                ? ` | ${goodsCollectionName} (+${goodsUpsertedCount} / ~${goodsModifiedCount})`
+                : '';
 
             return {
                 success: true,
@@ -80,7 +122,11 @@ export class AtlasDBService {
                 upsertedCount: result.upsertedCount,
                 modifiedCount: result.modifiedCount,
                 totalProcessed: data.length,
-                filePath: `${maskedUri} → ${DEFAULT_DB_NAME}.${collectionName} (+${result.upsertedCount} / ~${result.modifiedCount})`,
+                goodsCollection: goodsCollectionName,
+                goodsUpsertedCount,
+                goodsModifiedCount,
+                goodsTotalProcessed,
+                filePath: `${maskedUri} → ${mainSummary}${goodsSummary}`,
             };
         } finally {
             await client.close().catch(() => {});

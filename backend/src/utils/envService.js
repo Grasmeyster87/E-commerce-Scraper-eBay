@@ -218,3 +218,25 @@ export function sanitizeCollectionName(tableName) {
         .replace(/[^a-zA-Z0-9_.-]/g, '_');
     return cleaned || 'scraped_items';
 }
+
+/**
+ * Recursively sanitizes object keys so they are safe for MongoDB storage
+ * (replaces dots and strips leading '$' characters in nested maps like itemSpecifics).
+ * @param {any} value
+ * @returns {any}
+ */
+export function sanitizeForMongo(value) {
+    if (Array.isArray(value)) {
+        return value.map((item) => sanitizeForMongo(item));
+    }
+    if (value && typeof value === 'object' && !(value instanceof Date)) {
+        const result = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (k === '_id') continue;
+            const safeKey = String(k).replace(/^\$+/, '_').replace(/\./g, '_');
+            result[safeKey] = sanitizeForMongo(v);
+        }
+        return result;
+    }
+    return value;
+}

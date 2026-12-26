@@ -386,6 +386,95 @@ export class DBService {
     }
 
     /**
+     * Safely parses a JSON column string into a fallback value.
+     */
+    static safeJsonParse(raw, fallback) {
+        if (!raw) return fallback;
+        if (typeof raw !== 'string') return raw;
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return fallback;
+        }
+    }
+
+    /**
+     * Retrieves a single product detail record from "${tableName}_goods" (or legacy "${tableName}_товари")
+     * linked to the given card_id.
+     */
+    static async getProductDetailsByCardId(dbSettings, tableName, cardId) {
+        const db = await this.connect(dbSettings);
+        try {
+            let targetTable = `${tableName}_goods`;
+            let tableExists = await this.get(
+                db,
+                "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+                [targetTable],
+            );
+            if (!tableExists) {
+                targetTable = `${tableName}_товари`;
+                tableExists = await this.get(
+                    db,
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+                    [targetTable],
+                );
+            }
+            if (!tableExists) {
+                return { product: null, goodsTableName: `${tableName}_goods`, tableExists: false };
+            }
+
+            const row = await this.get(
+                db,
+                `SELECT * FROM "${targetTable}" WHERE card_id = ? LIMIT 1`,
+                [cardId],
+            );
+
+            if (!row) {
+                return { product: null, goodsTableName: targetTable, tableExists: true };
+            }
+
+            return {
+                goodsTableName: targetTable,
+                tableExists: true,
+                product: {
+                    ...row,
+                    breadcrumbs: this.safeJsonParse(row.breadcrumbs, []),
+                    itemSpecifics: this.safeJsonParse(row.itemSpecifics, {}),
+                    images: this.safeJsonParse(row.images, []),
+                    galleryLinks: this.safeJsonParse(row.galleryLinks, []),
+                    descriptionStructured: this.safeJsonParse(row.descriptionStructured, {}),
+                },
+            };
+        } finally {
+            db.close();
+        }
+    }
+
+    /**
+     * Retrieves a single base card row (id, url, img) from the search table.
+     */
+    static async getCardById(dbSettings, tableName, cardId) {
+        const db = await this.connect(dbSettings);
+        try {
+            const tableExists = await this.get(
+                db,
+                "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+                [tableName],
+            );
+            if (!tableExists) return null;
+
+            const row = await this.get(
+                db,
+                `SELECT id, url, img FROM "${tableName}" WHERE id = ? LIMIT 1`,
+                [cardId],
+            );
+            return row || null;
+        } finally {
+            db.close();
+        }
+    }
+
+    /**
      * Returns all saved scraping tables along with their row counts.
      * Excludes child product detail tables (_goods and legacy _товари).
      * @static
