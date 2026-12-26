@@ -11,6 +11,8 @@ export default function ProgressModal({ isOpen, onClose, saveSteps }) {
         if (step.id === 'sqlite') return t('progressModal.exportSqlite');
         if (step.id === 'xml') return t('progressModal.exportXml');
         if (step.id === 'pdf') return t('progressModal.exportPdf');
+        if (step.id === 'mongodb') return 'MongoDB';
+        if (step.id === 'atlas') return 'MongoDB Atlas';
         return step.name;
     };
 

@@ -28,4 +28,4 @@ test_connect_MongoDB/
 .idea/
 *.suo
 *.sln
-*.env
+*.env.*

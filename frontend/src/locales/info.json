@@ -1,0 +1,38 @@
+{
+  "en": {
+    "title": "About",
+    "description": "A professional full-featured tool for automated data collection from eBay, combining the power of Puppeteer on the backend with a modern React interface."
+  },
+  "uk": {
+    "title": "Про програму",
+    "description": "Професійний повнофункціональний інструмент для автоматизованого збору даних з eBay, що поєднує можливості Puppeteer на бекенді та сучасний інтерфейс React."
+  },
+  "ru": {
+    "title": "О программе",
+    "description": "Профессиональный полнофункциональный инструмент для автоматизированного сбора данных с eBay, сочетающий в себе возможности Puppeteer на бэкенде и современный интерфейс React."
+  },
+  "de": {
+    "title": "Über das Programm",
+    "description": "Ein professionelles, vollwertiges Tool für die automatisierte Datenerfassung von eBay, das die Leistungsfähigkeit von Puppeteer im Backend mit einer modernen React-Oberfläche verbindet."
+  },
+  "fr": {
+    "title": "À propos",
+    "description": "Un outil professionnel complet pour la collecte automatisée de données sur eBay, combinant la puissance de Puppeteer côté backend et une interface React moderne."
+  },
+  "es": {
+    "title": "Acerca de",
+    "description": "Una herramienta profesional y completa para la recopilación automatizada de datos de eBay, que combina la potencia de Puppeteer en el backend con una moderna interfaz React."
+  },
+  "it": {
+    "title": "Informazioni",
+    "description": "Uno strumento professionale e completo per la raccolta automatizzata di dati da eBay, che combina la potenza di Puppeteer sul backend con una moderna interfaccia React."
+  },
+  "he": {
+    "title": "אודות",
+    "description": "כלי מקצועי ומלא לאיסוף נתונים אוטומטי מ-eBay, המשלב את היכולות של Puppeteer בשרת עם ממשק React מודרני."
+  },
+  "ar": {
+    "title": "حول البرنامج",
+    "description": "أداة احترافية متكاملة لجمع البيانات تلقائيًا من eBay، تجمع بين قدرات Puppeteer في الخلفية وواجهة React حديثة."
+  }
+}

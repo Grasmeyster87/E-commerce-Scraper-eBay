@@ -40,6 +40,7 @@ export default function Sidebar({
     handleDeleteActiveTable,
     handleCheckLinks,
     handleScrapeExistingTable,
+    mongoTargets = { local: false, atlas: false },
 }) {
     const { t } = useTranslation();
 
@@ -701,6 +702,48 @@ export default function Sidebar({
                                                 {t('sidebar.fileExport', { fmt })}
                                             </button>
                                         ),
+                                    )}
+                                    {mongoTargets.local && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                handleSaveData('mongodb')
+                                            }
+                                            disabled={
+                                                !results || results.length === 0
+                                            }
+                                            className="bg-slate-900 border border-emerald-500/40 hover:border-emerald-400 text-slate-200 font-mono text-[11px] py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            <img
+                                                src="/svg/mongodb.svg"
+                                                alt=""
+                                                width={16}
+                                                height={16}
+                                                className="w-4 h-4 shrink-0"
+                                            />
+                                            <span>MongoDB</span>
+                                        </button>
+                                    )}
+                                    {mongoTargets.atlas && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                handleSaveData('atlas')
+                                            }
+                                            disabled={
+                                                !results || results.length === 0
+                                            }
+                                            className="bg-slate-900 border border-emerald-500/40 hover:border-emerald-400 text-slate-200 font-mono text-[11px] py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            <img
+                                                src="/svg/mongodb.svg"
+                                                alt=""
+                                                width={16}
+                                                height={16}
+                                                className="w-4 h-4 shrink-0"
+                                            />
+                                            <span>Atlas</span>
+                                        </button>
                                     )}
                                 </div>
                             </div>

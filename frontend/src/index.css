@@ -249,3 +249,98 @@ input[type="number"] {
     appearance: textfield;
   }
 }
+
+/* ================================================================
+   OPTIONS PAGE — Angular Trapezoid Browser Tabs (Dark & Light)
+   ================================================================ */
+.angular-tab-strip {
+  background: #111318;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.angular-tab {
+  position: relative;
+  min-width: 180px;
+  height: 44px;
+
+  /* Паралелограм: нахил / 45° */
+  clip-path: polygon(
+    28px 0,
+    100% 0,
+    calc(100% - 28px) 100%,
+    0 100%
+  );
+
+  padding-left: 40px;
+  padding-right: 40px;
+  margin-right: -24px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.angular-tab:first-child {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    calc(100% - 28px) 100%,
+    0 100%
+  );
+  padding-left: 24px;
+}
+
+/* Активна вкладка (Dark theme) */
+.angular-active {
+  background: #303947;
+  color: #ffffff;
+}
+
+/* Неактивна вкладка (Dark theme) */
+.angular-inactive {
+  background: #202630;
+  color: #a1aab8;
+}
+
+.angular-inactive:hover {
+  background: #354052;
+  color: #ffffff;
+}
+
+.angular-tab-content {
+  background: #20242d;
+  border-top: 2px solid #303947;
+}
+
+/* Light theme overrides for Angular Browser Tabs */
+[data-theme="light"] .angular-tab-strip {
+  background: #dcdad4;
+  border-bottom: 1px solid #c9c6be;
+}
+
+[data-theme="light"] .angular-active {
+  background: #fafaf9;
+  color: #1c1917;
+}
+
+[data-theme="light"] .angular-inactive {
+  background: #e8e6e1;
+  color: #57534e;
+}
+
+[data-theme="light"] .angular-inactive:hover {
+  background: #f2f0eb;
+  color: #1c1917;
+}
+
+[data-theme="light"] .angular-tab-content {
+  background: #fafaf9;
+  border-top: 2px solid #d6d3d1;
+}
+
+/* Subtle horizontal scrollbar for tab strip */
+.angular-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+
+.angular-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}

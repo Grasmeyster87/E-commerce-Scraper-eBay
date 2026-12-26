@@ -9,6 +9,8 @@ import LinkCheckingModal from './components/LinkCheckingModal';
 import ExistingTableScrapeModal from './components/ExistingTableScrapeModal';
 import LanguageSelector from './components/LanguageSelector';
 import ThemeSelector from './components/ThemeSelector';
+import OptionsPage from './components/OptionsPage';
+import { SlSettings } from 'react-icons/sl';
 import { useTranslation } from './locales/LanguageContext';
 
 // API backend endpoint fallback from environment variables
@@ -54,8 +56,54 @@ const detectSearchMode = (input) => {
  * Manages the state, scraping orchestration, and SQLite3 database synchronization
  * for the eBay structural skeleton parsing tool.
  */
-function App() {
+function MainApp() {
     const { t, isRTL } = useTranslation();
+
+    // Enabled & fully configured MongoDB / Atlas export targets from backend/.env
+    const [mongoTargets, setMongoTargets] = useState({
+        local: false,
+        atlas: false,
+    });
+
+    const fetchMongoTargets = React.useCallback(() => {
+        axios
+            .get(`${backendUrl}/api/settings/mongodb`)
+            .then((res) => {
+                if (res.data?.success) {
+                    setMongoTargets({
+                        local: Boolean(
+                            res.data.local?.enabled &&
+                                res.data.local?.isConfigured,
+                        ),
+                        atlas: Boolean(
+                            res.data.atlas?.enabled &&
+                                res.data.atlas?.isConfigured,
+                        ),
+                    });
+                }
+            })
+            .catch(() => {});
+    }, []);
+
+    useEffect(() => {
+        fetchMongoTargets();
+        const handleStorage = (e) => {
+            if (e.key === 'mongoSettingsUpdatedAt') {
+                fetchMongoTargets();
+            }
+        };
+        window.addEventListener('storage', handleStorage);
+        window.addEventListener('focus', fetchMongoTargets);
+        return () => {
+            window.removeEventListener('storage', handleStorage);
+            window.removeEventListener('focus', fetchMongoTargets);
+        };
+    }, [fetchMongoTargets]);
+
+    const openOptionsInNewTab = () => {
+        const url = `${window.location.origin}${window.location.pathname}?page=options`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+    };
 
     /**
      * SQLite3 Database settings state.
@@ -690,13 +738,28 @@ function App() {
     const handleSaveData = async (format) => {
         if (!activeTable) return alert(t('app.noActiveTable'));
         try {
-            const res = await axios.post(`${backendUrl}/api/save`, {
-                format,
-                directory: saveDir,
-                dbSettings,
-                tableName: activeTable,
-                visualizerLayout,
-            });
+            let res;
+            if (format === 'mongodb') {
+                res = await axios.post(`${backendUrl}/api/save/mongodb`, {
+                    dbSettings,
+                    tableName: activeTable,
+                    visualizerLayout,
+                });
+            } else if (format === 'atlas') {
+                res = await axios.post(`${backendUrl}/api/save/atlas`, {
+                    dbSettings,
+                    tableName: activeTable,
+                    visualizerLayout,
+                });
+            } else {
+                res = await axios.post(`${backendUrl}/api/save`, {
+                    format,
+                    directory: saveDir,
+                    dbSettings,
+                    tableName: activeTable,
+                    visualizerLayout,
+                });
+            }
             if (res.data.success)
                 alert(t('app.saveSuccess', { path: res.data.filePath }));
         } catch (error) {
@@ -779,10 +842,28 @@ function App() {
             return alert(t('app.noExportData'));
 
         setIsProgressModalOpen(true);
-        setSaveSteps((prev) =>
-            prev.map((step) => ({ ...step, status: 'pending', path: '' })),
-        );
         const formats = ['csv', 'json', 'sqlite', 'xml', 'pdf'];
+        if (mongoTargets.local) formats.push('mongodb');
+        if (mongoTargets.atlas) formats.push('atlas');
+
+        const stepLabels = {
+            csv: 'Export CSV',
+            json: 'Export JSON',
+            sqlite: 'Export SQLite3',
+            xml: 'Export XML',
+            pdf: 'Export PDF',
+            mongodb: 'MongoDB',
+            atlas: 'MongoDB Atlas',
+        };
+
+        setSaveSteps(
+            formats.map((id) => ({
+                id,
+                name: stepLabels[id] || id,
+                status: 'pending',
+                path: '',
+            })),
+        );
 
         for (const format of formats) {
             setSaveSteps((prev) =>
@@ -793,13 +874,34 @@ function App() {
                 ),
             );
             try {
-                const response = await axios.post(`${backendUrl}/api/save`, {
-                    format,
-                    directory: saveDir,
-                    dbSettings,
-                    tableName: activeTable,
-                    visualizerLayout, // Append target visualization state variable
-                });
+                let response;
+                if (format === 'mongodb') {
+                    response = await axios.post(
+                        `${backendUrl}/api/save/mongodb`,
+                        {
+                            dbSettings,
+                            tableName: activeTable,
+                            visualizerLayout,
+                        },
+                    );
+                } else if (format === 'atlas') {
+                    response = await axios.post(
+                        `${backendUrl}/api/save/atlas`,
+                        {
+                            dbSettings,
+                            tableName: activeTable,
+                            visualizerLayout,
+                        },
+                    );
+                } else {
+                    response = await axios.post(`${backendUrl}/api/save`, {
+                        format,
+                        directory: saveDir,
+                        dbSettings,
+                        tableName: activeTable,
+                        visualizerLayout, // Append target visualization state variable
+                    });
+                }
                 if (response.data.success) {
                     setSaveSteps((prev) =>
                         prev.map((step) =>
@@ -946,6 +1048,38 @@ function App() {
                         >
                             {t('app.saveAllFormats')}
                         </button>
+                        {mongoTargets.local && (
+                            <button
+                                type="button"
+                                onClick={() => handleSaveData('mongodb')}
+                                className="bg-slate-900 border border-emerald-500/40 hover:border-emerald-400 text-slate-200 text-[11px] font-bold py-1.5 px-3 rounded-lg hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <img
+                                    src="/svg/mongodb.svg"
+                                    alt=""
+                                    width={16}
+                                    height={16}
+                                    className="w-4 h-4 shrink-0"
+                                />
+                                <span>MongoDB</span>
+                            </button>
+                        )}
+                        {mongoTargets.atlas && (
+                            <button
+                                type="button"
+                                onClick={() => handleSaveData('atlas')}
+                                className="bg-slate-900 border border-emerald-500/40 hover:border-emerald-400 text-slate-200 text-[11px] font-bold py-1.5 px-3 rounded-lg hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <img
+                                    src="/svg/mongodb.svg"
+                                    alt=""
+                                    width={16}
+                                    height={16}
+                                    className="w-4 h-4 shrink-0"
+                                />
+                                <span>Atlas</span>
+                            </button>
+                        )}
                         {['csv', 'json', 'sqlite', 'xml', 'pdf'].map((fmt) => (
                             <button
                                 key={fmt}
@@ -997,6 +1131,15 @@ function App() {
                         <div className="self-end sm:self-auto flex items-center gap-2">
                             <ThemeSelector />
                             <LanguageSelector />
+                            <button
+                                type="button"
+                                onClick={openOptionsInNewTab}
+                                title="Options"
+                                aria-label="Options"
+                                className="group flex items-center justify-center bg-slate-950/80 hover:bg-slate-900/90 border border-slate-800 hover:border-cyan-500/50 p-2 rounded-xl text-slate-200 transition-all duration-200 shadow-lg shadow-black/20 focus:outline-none focus:ring-2 focus:ring-cyan-500/30 cursor-pointer theme-selector-btn"
+                            >
+                                <SlSettings className="w-[18px] h-[18px] text-slate-200 group-hover:text-cyan-400 transition-colors theme-selector-text" />
+                            </button>
                         </div>
                     </div>
                     <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 focus-within:border-cyan-500/50 transition-colors">
@@ -1069,6 +1212,7 @@ function App() {
                         handleDeleteActiveTable={handleDeleteActiveTable}
                         handleCheckLinks={handleCheckLinks}
                         handleScrapeExistingTable={handleOpenScrapeExistingTable}
+                        mongoTargets={mongoTargets}
                     />
 
                     {/* Content Section & Product List Feed */}
@@ -1200,6 +1344,18 @@ function App() {
             />
         </div>
     );
+}
+
+function App() {
+    const isOptionsRoute =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('page') === 'options';
+
+    if (isOptionsRoute) {
+        return <OptionsPage />;
+    }
+
+    return <MainApp />;
 }
 
 export default App;
