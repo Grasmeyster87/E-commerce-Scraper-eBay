@@ -20,7 +20,8 @@ export default function ProductCard({
     handleDepthChange,
     toggleCleanText,
     toggleLinkSave,
-    toggleLineCheck
+    toggleLineCheck,
+    localProductUrl = null,
 }) {
     const { t } = useTranslation();
 
@@ -154,6 +155,19 @@ export default function ProductCard({
                                 </a>
                             </span>
                         </label>
+                        {localProductUrl && (
+                            <div className="pt-1.5 border-t border-slate-800/60 flex items-center gap-2 select-none">
+                                <span className="shrink-0">🗂️</span>
+                                <a
+                                    href={localProductUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-emerald-400 hover:text-emerald-300 underline font-medium leading-snug"
+                                >
+                                    {t('card.localProductCard')}
+                                </a>
+                            </div>
+                        )}
                     </div>
                 </div>
 

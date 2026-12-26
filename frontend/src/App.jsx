@@ -10,6 +10,7 @@ import ExistingTableScrapeModal from './components/ExistingTableScrapeModal';
 import LanguageSelector from './components/LanguageSelector';
 import ThemeSelector from './components/ThemeSelector';
 import OptionsPage from './components/OptionsPage';
+import ProductDetailPage from './components/ProductDetailPage';
 import { SlSettings } from 'react-icons/sl';
 import { useTranslation } from './locales/LanguageContext';
 
@@ -103,6 +104,20 @@ function MainApp() {
     const openOptionsInNewTab = () => {
         const url = `${window.location.origin}${window.location.pathname}?page=options`;
         window.open(url, '_blank', 'noopener,noreferrer');
+    };
+
+    const getLocalProductUrl = (cardId) => {
+        if (!activeTable || !cardId) return null;
+        const params = new URLSearchParams({
+            page: 'product',
+            table: activeTable,
+            id: cardId,
+        });
+        if (dbSettings?.source === 'custom' && dbSettings?.customPath) {
+            params.set('source', 'custom');
+            params.set('customPath', dbSettings.customPath);
+        }
+        return `${window.location.pathname}?${params.toString()}`;
     };
 
     /**
@@ -842,9 +857,31 @@ function MainApp() {
             return alert(t('app.noExportData'));
 
         setIsProgressModalOpen(true);
+
+        // Refresh latest MongoDB/Atlas settings from backend/.env before batch export
+        let currentMongoTargets = mongoTargets;
+        try {
+            const cfgRes = await axios.get(`${backendUrl}/api/settings/mongodb`);
+            if (cfgRes.data?.success) {
+                currentMongoTargets = {
+                    local: Boolean(
+                        cfgRes.data.local?.enabled &&
+                            cfgRes.data.local?.isConfigured,
+                    ),
+                    atlas: Boolean(
+                        cfgRes.data.atlas?.enabled &&
+                            cfgRes.data.atlas?.isConfigured,
+                    ),
+                };
+                setMongoTargets(currentMongoTargets);
+            }
+        } catch (err) {
+            console.warn('Failed to refresh MongoDB settings:', err.message);
+        }
+
         const formats = ['csv', 'json', 'sqlite', 'xml', 'pdf'];
-        if (mongoTargets.local) formats.push('mongodb');
-        if (mongoTargets.atlas) formats.push('atlas');
+        if (currentMongoTargets.local) formats.push('mongodb');
+        if (currentMongoTargets.atlas) formats.push('atlas');
 
         const stepLabels = {
             csv: 'Export CSV',
@@ -1106,6 +1143,7 @@ function MainApp() {
                     itemsPerPageSelection={itemsPerPageSelection}
                     onClose={() => setIsTableRoute(false)}
                     visualizerLayout={visualizerLayout}
+                    getLocalProductUrl={getLocalProductUrl}
                 />
 
                 <ProgressModal
@@ -1263,6 +1301,7 @@ function MainApp() {
                                     toggleCleanText={toggleCleanText}
                                     toggleLinkSave={toggleLinkSave}
                                     toggleLineCheck={toggleLineCheck}
+                                    localProductUrl={getLocalProductUrl(card.id)}
                                 />
                             ))}
 
@@ -1347,12 +1386,17 @@ function MainApp() {
 }
 
 function App() {
-    const isOptionsRoute =
-        typeof window !== 'undefined' &&
-        new URLSearchParams(window.location.search).get('page') === 'options';
+    const pageParam =
+        typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('page')
+            : null;
 
-    if (isOptionsRoute) {
+    if (pageParam === 'options') {
         return <OptionsPage />;
+    }
+
+    if (pageParam === 'product') {
+        return <ProductDetailPage />;
     }
 
     return <MainApp />;

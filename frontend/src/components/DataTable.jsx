@@ -22,6 +22,7 @@ export default function DataTable({
     itemsPerPageSelection,
     onClose,
     visualizerLayout = 'structural_for_standart_date',
+    getLocalProductUrl = null,
 }) {
     const { t } = useTranslation();
     // Filter results to only include cards marked for saving
@@ -330,6 +331,7 @@ export default function DataTable({
                         <tr>
                             <th rowSpan={isStandardMode ? 2 : 1} className="p-3 border-r border-slate-800 font-semibold text-slate-400 w-16 text-center">{t('dataTable.number')}</th>
                             <th rowSpan={isStandardMode ? 2 : 1} className="p-3 border-r border-slate-800 font-semibold text-slate-400 w-32">{t('dataTable.entityId')}</th>
+                            <th rowSpan={isStandardMode ? 2 : 1} className="p-3 border-r border-slate-800 font-semibold text-slate-400 w-32 text-center">{t('dataTable.productCard')}</th>
 
                             {/* Standard B1 Split Headers - Row 1 (Block Grouping) */}
                             {isStandardMode && standardB1Headers.map((header) => (
@@ -519,6 +521,20 @@ export default function DataTable({
                                     </td>
                                     <td className="p-3 border-r border-slate-800 bg-slate-950/20">
                                         <a href={card.url} target="_blank" rel="noreferrer" className="text-cyan-500 hover:underline font-mono text-xs">{card.id}</a>
+                                    </td>
+                                    <td className="p-3 border-r border-slate-800 bg-slate-950/20 text-center whitespace-nowrap">
+                                        {getLocalProductUrl && getLocalProductUrl(card.id) ? (
+                                            <a
+                                                href={getLocalProductUrl(card.id)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="text-emerald-400 hover:text-emerald-300 underline font-medium text-xs"
+                                            >
+                                                {t('dataTable.open')}
+                                            </a>
+                                        ) : (
+                                            <span className="text-slate-700">-</span>
+                                        )}
                                     </td>
 
                                     {/* Render Structured Standard B1 Columns */}
