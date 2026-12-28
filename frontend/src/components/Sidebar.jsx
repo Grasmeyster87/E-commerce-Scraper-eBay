@@ -41,6 +41,7 @@ export default function Sidebar({
     handleCheckLinks,
     handleScrapeExistingTable,
     mongoTargets = { local: false, atlas: false },
+    postgresEnabled = false,
 }) {
     const { t } = useTranslation();
 
@@ -743,6 +744,27 @@ export default function Sidebar({
                                                 className="w-4 h-4 shrink-0"
                                             />
                                             <span>Atlas</span>
+                                        </button>
+                                    )}
+                                    {postgresEnabled && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                handleSaveData('postgresql')
+                                            }
+                                            disabled={
+                                                !results || results.length === 0
+                                            }
+                                            className="bg-slate-900 border border-sky-500/40 hover:border-sky-400 text-slate-200 font-mono text-[11px] py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            <img
+                                                src="/svg/postgresql%2024-24.svg"
+                                                alt=""
+                                                width={16}
+                                                height={16}
+                                                className="w-4 h-4 shrink-0"
+                                            />
+                                            <span>PostgreSQL</span>
                                         </button>
                                     )}
                                 </div>

@@ -60,11 +60,12 @@ const detectSearchMode = (input) => {
 function MainApp() {
     const { t, isRTL } = useTranslation();
 
-    // Enabled & fully configured MongoDB / Atlas export targets from backend/.env
+    // Enabled & fully configured MongoDB / Atlas / PostgreSQL export targets from backend/.env
     const [mongoTargets, setMongoTargets] = useState({
         local: false,
         atlas: false,
     });
+    const [postgresEnabled, setPostgresEnabled] = useState(false);
 
     const fetchMongoTargets = React.useCallback(() => {
         axios
@@ -86,20 +87,41 @@ function MainApp() {
             .catch(() => {});
     }, []);
 
+    const fetchPostgresTarget = React.useCallback(() => {
+        axios
+            .get(`${backendUrl}/api/settings/postgresql`)
+            .then((res) => {
+                if (res.data?.success) {
+                    setPostgresEnabled(
+                        Boolean(res.data.enabled && res.data.isConfigured),
+                    );
+                }
+            })
+            .catch(() => {});
+    }, []);
+
     useEffect(() => {
         fetchMongoTargets();
+        fetchPostgresTarget();
         const handleStorage = (e) => {
             if (e.key === 'mongoSettingsUpdatedAt') {
                 fetchMongoTargets();
             }
+            if (e.key === 'postgresSettingsUpdatedAt') {
+                fetchPostgresTarget();
+            }
+        };
+        const handleFocus = () => {
+            fetchMongoTargets();
+            fetchPostgresTarget();
         };
         window.addEventListener('storage', handleStorage);
-        window.addEventListener('focus', fetchMongoTargets);
+        window.addEventListener('focus', handleFocus);
         return () => {
             window.removeEventListener('storage', handleStorage);
-            window.removeEventListener('focus', fetchMongoTargets);
+            window.removeEventListener('focus', handleFocus);
         };
-    }, [fetchMongoTargets]);
+    }, [fetchMongoTargets, fetchPostgresTarget]);
 
     const openOptionsInNewTab = () => {
         const url = `${window.location.origin}${window.location.pathname}?page=options`;
@@ -766,6 +788,12 @@ function MainApp() {
                     tableName: activeTable,
                     visualizerLayout,
                 });
+            } else if (format === 'postgresql') {
+                res = await axios.post(`${backendUrl}/api/save/postgresql`, {
+                    dbSettings,
+                    tableName: activeTable,
+                    visualizerLayout,
+                });
             } else {
                 res = await axios.post(`${backendUrl}/api/save`, {
                     format,
@@ -858,8 +886,9 @@ function MainApp() {
 
         setIsProgressModalOpen(true);
 
-        // Refresh latest MongoDB/Atlas settings from backend/.env before batch export
+        // Refresh latest MongoDB/Atlas/PostgreSQL settings from backend/.env before batch export
         let currentMongoTargets = mongoTargets;
+        let currentPostgresEnabled = postgresEnabled;
         try {
             const cfgRes = await axios.get(`${backendUrl}/api/settings/mongodb`);
             if (cfgRes.data?.success) {
@@ -878,10 +907,24 @@ function MainApp() {
         } catch (err) {
             console.warn('Failed to refresh MongoDB settings:', err.message);
         }
+        try {
+            const pgCfgRes = await axios.get(
+                `${backendUrl}/api/settings/postgresql`,
+            );
+            if (pgCfgRes.data?.success) {
+                currentPostgresEnabled = Boolean(
+                    pgCfgRes.data.enabled && pgCfgRes.data.isConfigured,
+                );
+                setPostgresEnabled(currentPostgresEnabled);
+            }
+        } catch (err) {
+            console.warn('Failed to refresh PostgreSQL settings:', err.message);
+        }
 
         const formats = ['csv', 'json', 'sqlite', 'xml', 'pdf'];
         if (currentMongoTargets.local) formats.push('mongodb');
         if (currentMongoTargets.atlas) formats.push('atlas');
+        if (currentPostgresEnabled) formats.push('postgresql');
 
         const stepLabels = {
             csv: 'Export CSV',
@@ -891,6 +934,7 @@ function MainApp() {
             pdf: 'Export PDF',
             mongodb: 'MongoDB',
             atlas: 'MongoDB Atlas',
+            postgresql: 'PostgreSQL',
         };
 
         setSaveSteps(
@@ -924,6 +968,15 @@ function MainApp() {
                 } else if (format === 'atlas') {
                     response = await axios.post(
                         `${backendUrl}/api/save/atlas`,
+                        {
+                            dbSettings,
+                            tableName: activeTable,
+                            visualizerLayout,
+                        },
+                    );
+                } else if (format === 'postgresql') {
+                    response = await axios.post(
+                        `${backendUrl}/api/save/postgresql`,
                         {
                             dbSettings,
                             tableName: activeTable,
@@ -1117,6 +1170,22 @@ function MainApp() {
                                 <span>Atlas</span>
                             </button>
                         )}
+                        {postgresEnabled && (
+                            <button
+                                type="button"
+                                onClick={() => handleSaveData('postgresql')}
+                                className="bg-slate-900 border border-sky-500/40 hover:border-sky-400 text-slate-200 text-[11px] font-bold py-1.5 px-3 rounded-lg hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+                            >
+                                <img
+                                    src="/svg/postgresql%2024-24.svg"
+                                    alt=""
+                                    width={16}
+                                    height={16}
+                                    className="w-4 h-4 shrink-0"
+                                />
+                                <span>PostgreSQL</span>
+                            </button>
+                        )}
                         {['csv', 'json', 'sqlite', 'xml', 'pdf'].map((fmt) => (
                             <button
                                 key={fmt}
@@ -1251,6 +1320,7 @@ function MainApp() {
                         handleCheckLinks={handleCheckLinks}
                         handleScrapeExistingTable={handleOpenScrapeExistingTable}
                         mongoTargets={mongoTargets}
+                        postgresEnabled={postgresEnabled}
                     />
 
                     {/* Content Section & Product List Feed */}

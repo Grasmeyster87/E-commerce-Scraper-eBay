@@ -17,7 +17,9 @@ const UI_TEXT = {
     uk: {
         optionsTitle: 'Налаштування',
         tabMongo: 'MongoDB',
+        tabPostgres: 'PostgreSQL',
         tabAbout: 'About',
+        pgNote: 'Поля стають доступними для вводу після увімкнення чекбокса "Use PostgreSQL".',
         localHeading: 'Локальна MongoDB',
         atlasHeading: 'Atlas MongoDB',
         username: 'Логін (користувач)',
@@ -42,13 +44,20 @@ const UI_TEXT = {
         envNote: 'Параметри зберігаються у файлі backend/.env.',
         statusReady: 'Готово до експорту',
         statusIncomplete: 'Заповніть обовʼязкові поля',
+        missingFieldsLabel: 'Не заповнено в backend/.env',
+        statusConnected: 'Підключення активне',
+        statusConnError: 'Помилка підключення',
+        checkAllBtn: 'Перевірити активні БД',
+        checkingAll: 'Перевірка...',
         showPass: 'Показати пароль',
         hidePass: 'Сховати пароль',
     },
     ru: {
         optionsTitle: 'Настройки',
         tabMongo: 'MongoDB',
+        tabPostgres: 'PostgreSQL',
         tabAbout: 'About',
+        pgNote: 'Поля становятся доступными для ввода после включения чекбокса "Use PostgreSQL".',
         localHeading: 'Локальная MongoDB',
         atlasHeading: 'Atlas MongoDB',
         username: 'Логин (пользователь)',
@@ -73,13 +82,20 @@ const UI_TEXT = {
         envNote: 'Параметры сохраняются в файле backend/.env.',
         statusReady: 'Готово к экспорту',
         statusIncomplete: 'Заполните обязательные поля',
+        missingFieldsLabel: 'Не заполнено в backend/.env',
+        statusConnected: 'Подключение активно',
+        statusConnError: 'Ошибка подключения',
+        checkAllBtn: 'Проверить активные БД',
+        checkingAll: 'Проверка...',
         showPass: 'Показать пароль',
         hidePass: 'Скрыть пароль',
     },
     en: {
         optionsTitle: 'Options',
         tabMongo: 'MongoDB',
+        tabPostgres: 'PostgreSQL',
         tabAbout: 'About',
+        pgNote: 'Fields become editable when the "Use PostgreSQL" checkbox is enabled.',
         localHeading: 'Local MongoDB',
         atlasHeading: 'Atlas MongoDB',
         username: 'Username',
@@ -104,6 +120,11 @@ const UI_TEXT = {
         envNote: 'Parameters are stored in backend/.env.',
         statusReady: 'Ready for export',
         statusIncomplete: 'Complete required fields',
+        missingFieldsLabel: 'Missing in backend/.env',
+        statusConnected: 'Connection active',
+        statusConnError: 'Connection error',
+        checkAllBtn: 'Check active DBs',
+        checkingAll: 'Checking...',
         showPass: 'Show password',
         hidePass: 'Hide password',
     },
@@ -144,6 +165,92 @@ export default function OptionsPage() {
         atlas: { loading: false, status: null, message: '' },
     });
 
+    const [pgConfig, setPgConfig] = useState({
+        enabled: false,
+        host: 'localhost',
+        port: '5433',
+        database: 'scrapingebay',
+        user: 'user',
+        password: '',
+        passwordConfigured: false,
+        clearPassword: false,
+    });
+    const [showPgPassword, setShowPgPassword] = useState(false);
+    const [pgSaving, setPgSaving] = useState(false);
+    const [pgSaveMessage, setPgSaveMessage] = useState(null);
+    const [pgTestState, setPgTestState] = useState({
+        loading: false,
+        status: null,
+        message: '',
+    });
+    const [checkingAll, setCheckingAll] = useState(false);
+
+    const applyStatusIntoTestStates = (statusMap) => {
+        if (!statusMap) return;
+        const mapEntry = (entry) => {
+            if (!entry || entry.status === 'disabled' || entry.status === 'pending') {
+                return { loading: false, status: null, message: '' };
+            }
+            if (entry.status === 'connected') {
+                return {
+                    loading: false,
+                    status: 'success',
+                    message: `${ui.testOk}${entry.target ? `: ${entry.target}` : ''}`,
+                };
+            }
+            if (entry.status === 'incomplete') {
+                return {
+                    loading: false,
+                    status: 'error',
+                    message: `${ui.missingFieldsLabel}: ${(entry.missingFields || []).join(', ')}`,
+                };
+            }
+            return {
+                loading: false,
+                status: 'error',
+                message: `${ui.testFail}: ${entry.message || ''}`,
+            };
+        };
+
+        if (statusMap.local || statusMap.atlas) {
+            setTestState((prev) => ({
+                local: statusMap.local ? mapEntry(statusMap.local) : prev.local,
+                atlas: statusMap.atlas ? mapEntry(statusMap.atlas) : prev.atlas,
+            }));
+        }
+        if (statusMap.postgresql) {
+            setPgTestState(mapEntry(statusMap.postgresql));
+        }
+    };
+
+    const handleCheckAllActive = async () => {
+        setCheckingAll(true);
+        try {
+            const res = await axios.post(`${backendUrl}/api/settings/databases/check`);
+            if (res.data?.success) {
+                applyStatusIntoTestStates(res.data);
+            }
+        } catch (err) {
+            console.error('Failed to check active databases:', err);
+        } finally {
+            setCheckingAll(false);
+        }
+    };
+
+    const applyPgSettings = (data) => {
+        if (!data) return;
+        setPgConfig({
+            enabled: Boolean(data.enabled),
+            host: data.host ?? 'localhost',
+            port: data.port ?? '5433',
+            database: data.database ?? '',
+            user: data.user ?? '',
+            password: '',
+            passwordConfigured: Boolean(data.passwordConfigured),
+            clearPassword: false,
+        });
+    };
+
     const applyServerSettings = (data) => {
         if (data?.local) {
             setLocalConfig({
@@ -173,15 +280,36 @@ export default function OptionsPage() {
 
     useEffect(() => {
         let mounted = true;
-        axios
-            .get(`${backendUrl}/api/settings/mongodb`)
-            .then((res) => {
-                if (mounted && res.data?.success) {
-                    applyServerSettings(res.data);
+        Promise.allSettled([
+            axios.get(`${backendUrl}/api/settings/mongodb`),
+            axios.get(`${backendUrl}/api/settings/postgresql`),
+            axios.get(`${backendUrl}/api/settings/databases/status`),
+        ])
+            .then(([mongoRes, pgRes, statusRes]) => {
+                if (!mounted) return;
+                if (mongoRes.status === 'fulfilled' && mongoRes.value.data?.success) {
+                    applyServerSettings(mongoRes.value.data);
+                } else if (mongoRes.status === 'rejected') {
+                    console.error('Failed to load MongoDB settings:', mongoRes.reason);
                 }
-            })
-            .catch((err) => {
-                console.error('Failed to load MongoDB settings:', err);
+                if (pgRes.status === 'fulfilled' && pgRes.value.data?.success) {
+                    applyPgSettings(pgRes.value.data);
+                } else if (pgRes.status === 'rejected') {
+                    console.error('Failed to load PostgreSQL settings:', pgRes.reason);
+                }
+                if (statusRes.status === 'fulfilled' && statusRes.value.data?.success) {
+                    applyStatusIntoTestStates(statusRes.value.data);
+                } else {
+                    const fallbackMap = {};
+                    if (mongoRes.status === 'fulfilled' && mongoRes.value.data?.connectionStatus) {
+                        fallbackMap.local = mongoRes.value.data.connectionStatus.local;
+                        fallbackMap.atlas = mongoRes.value.data.connectionStatus.atlas;
+                    }
+                    if (pgRes.status === 'fulfilled' && pgRes.value.data?.connectionStatus) {
+                        fallbackMap.postgresql = pgRes.value.data.connectionStatus;
+                    }
+                    applyStatusIntoTestStates(fallbackMap);
+                }
             })
             .finally(() => {
                 if (mounted) setLoading(false);
@@ -189,6 +317,7 @@ export default function OptionsPage() {
         return () => {
             mounted = false;
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleSave = async (e) => {
@@ -214,6 +343,9 @@ export default function OptionsPage() {
             });
             if (res.data?.success) {
                 applyServerSettings(res.data);
+                if (res.data.connectionStatus) {
+                    applyStatusIntoTestStates(res.data.connectionStatus);
+                }
                 setSaveMessage({ type: 'success', text: ui.saveSuccess });
                 // Notify other open browser tabs (main workspace / matrix visualizer)
                 localStorage.setItem('mongoSettingsUpdatedAt', Date.now().toString());
@@ -270,12 +402,88 @@ export default function OptionsPage() {
         }
     };
 
+    const handleSavePostgres = async (e) => {
+        e.preventDefault();
+        setPgSaving(true);
+        setPgSaveMessage(null);
+        try {
+            const res = await axios.post(`${backendUrl}/api/settings/postgresql`, {
+                enabled: pgConfig.enabled,
+                host: pgConfig.host,
+                port: pgConfig.port,
+                database: pgConfig.database,
+                user: pgConfig.user,
+                password: pgConfig.password,
+                clearPassword: pgConfig.clearPassword,
+            });
+            if (res.data?.success) {
+                applyPgSettings(res.data);
+                if (res.data.connectionStatus) {
+                    applyStatusIntoTestStates({ postgresql: res.data.connectionStatus });
+                }
+                setPgSaveMessage({ type: 'success', text: ui.saveSuccess });
+                localStorage.setItem('postgresSettingsUpdatedAt', Date.now().toString());
+            } else {
+                throw new Error(res.data?.error || ui.saveError);
+            }
+        } catch (err) {
+            setPgSaveMessage({
+                type: 'error',
+                text: `${ui.saveError}: ${err.response?.data?.error || err.message}`,
+            });
+        } finally {
+            setPgSaving(false);
+        }
+    };
+
+    const handleTestPostgres = async () => {
+        setPgTestState({ loading: true, status: null, message: '' });
+        try {
+            const res = await axios.post(`${backendUrl}/api/settings/postgresql/test`, {
+                config: {
+                    host: pgConfig.host,
+                    port: pgConfig.port,
+                    database: pgConfig.database,
+                    user: pgConfig.user,
+                    password: pgConfig.password,
+                    clearPassword: pgConfig.clearPassword,
+                },
+            });
+            if (res.data?.success) {
+                setPgTestState({
+                    loading: false,
+                    status: 'success',
+                    message: `${ui.testOk}: ${res.data.target || ''}`,
+                });
+            } else {
+                throw new Error(res.data?.error || ui.testFail);
+            }
+        } catch (err) {
+            setPgTestState({
+                loading: false,
+                status: 'error',
+                message: `${ui.testFail}: ${err.response?.data?.error || err.message}`,
+            });
+        }
+    };
+
     const isLocalReady = Boolean(localConfig.uri.trim());
     const isAtlasReady = Boolean(
         atlasConfig.uri.trim() &&
             atlasConfig.user.trim() &&
             (atlasConfig.password.length > 0 ||
                 (atlasConfig.passwordConfigured && !atlasConfig.clearPassword)),
+    );
+    const pgPortNum = Number(pgConfig.port);
+    const isPgReady = Boolean(
+        String(pgConfig.host).trim() &&
+            Number.isInteger(pgPortNum) &&
+            pgPortNum > 0 &&
+            pgPortNum <= 65535 &&
+            String(pgConfig.database).trim() &&
+            String(pgConfig.user).trim() &&
+            (pgConfig.password.length > 0 ||
+                (pgConfig.passwordConfigured && !pgConfig.clearPassword)),
     );
 
     const tabs = [
@@ -286,6 +494,19 @@ export default function OptionsPage() {
                 <img
                     src="/svg/mongodb.svg"
                     alt="MongoDB"
+                    width={24}
+                    height={24}
+                    className="w-6 h-6 shrink-0"
+                />
+            ),
+        },
+        {
+            id: 'postgresql',
+            title: ui.tabPostgres,
+            renderIcon: () => (
+                <img
+                    src="/svg/postgresql%2024-24.svg"
+                    alt="PostgreSQL"
                     width={24}
                     height={24}
                     className="w-6 h-6 shrink-0"
@@ -319,6 +540,14 @@ export default function OptionsPage() {
                     </div>
 
                     <div className="self-end sm:self-auto flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleCheckAllActive}
+                            disabled={checkingAll}
+                            className="bg-slate-950/80 hover:bg-slate-900/90 border border-slate-800 hover:border-cyan-500/50 px-3 py-2 rounded-xl text-xs font-mono font-medium text-slate-200 transition-all cursor-pointer disabled:opacity-50 theme-selector-btn"
+                        >
+                            {checkingAll ? ui.checkingAll : ui.checkAllBtn}
+                        </button>
                         <ThemeSelector />
                         <LanguageSelector />
                     </div>
@@ -712,6 +941,260 @@ export default function OptionsPage() {
                                                 className="bg-linear-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-mono text-xs font-bold px-6 py-2.5 rounded-xl shadow-lg transition-all disabled:opacity-50 cursor-pointer"
                                             >
                                                 {saving ? ui.saving : ui.saveBtn}
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+                            </>
+                        )}
+
+                        {activeTab === 'postgresql' && (
+                            <>
+                                {loading ? (
+                                    <div className="py-16 text-center text-sm font-mono text-slate-400">
+                                        {ui.loading}
+                                    </div>
+                                ) : (
+                                    <form onSubmit={handleSavePostgres} className="space-y-8">
+                                        <section className="rounded-2xl border border-slate-800 bg-slate-950/50 p-5 sm:p-6 space-y-5">
+                                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                                <label className="flex items-center gap-3 cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={pgConfig.enabled}
+                                                        onChange={(e) =>
+                                                            setPgConfig((prev) => ({
+                                                                ...prev,
+                                                                enabled: e.target.checked,
+                                                            }))
+                                                        }
+                                                        className="w-4 h-4 rounded accent-sky-500 cursor-pointer"
+                                                    />
+                                                    <span className="text-sm font-bold text-slate-100">
+                                                        Use PostgreSQL
+                                                    </span>
+                                                </label>
+
+                                                <span
+                                                    className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border ${
+                                                        isPgReady
+                                                            ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
+                                                            : 'bg-amber-500/10 text-amber-500 border-amber-500/30'
+                                                    }`}
+                                                >
+                                                    {isPgReady
+                                                        ? ui.statusReady
+                                                        : ui.statusIncomplete}
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-4">
+                                                <div>
+                                                    <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                                                        PGHOST
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={pgConfig.host}
+                                                        disabled={!pgConfig.enabled}
+                                                        onChange={(e) =>
+                                                            setPgConfig((prev) => ({
+                                                                ...prev,
+                                                                host: e.target.value,
+                                                            }))
+                                                        }
+                                                        placeholder="localhost"
+                                                        autoComplete="off"
+                                                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 font-mono focus:outline-none focus:border-cyan-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                                                        PGPORT
+                                                    </label>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={65535}
+                                                        value={pgConfig.port}
+                                                        disabled={!pgConfig.enabled}
+                                                        onChange={(e) =>
+                                                            setPgConfig((prev) => ({
+                                                                ...prev,
+                                                                port: e.target.value,
+                                                            }))
+                                                        }
+                                                        placeholder="5433"
+                                                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 font-mono focus:outline-none focus:border-cyan-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                                                        PGDATABASE
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={pgConfig.database}
+                                                        disabled={!pgConfig.enabled}
+                                                        onChange={(e) =>
+                                                            setPgConfig((prev) => ({
+                                                                ...prev,
+                                                                database: e.target.value,
+                                                            }))
+                                                        }
+                                                        placeholder="scrapingebay"
+                                                        autoComplete="off"
+                                                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 font-mono focus:outline-none focus:border-cyan-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                                                        PGUSER
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={pgConfig.user}
+                                                        disabled={!pgConfig.enabled}
+                                                        onChange={(e) =>
+                                                            setPgConfig((prev) => ({
+                                                                ...prev,
+                                                                user: e.target.value,
+                                                            }))
+                                                        }
+                                                        placeholder="user"
+                                                        autoComplete="off"
+                                                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 font-mono focus:outline-none focus:border-cyan-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <div className="flex items-center justify-between mb-1.5">
+                                                        <label className="block text-xs font-mono text-slate-400">
+                                                            PGPASSWORD
+                                                        </label>
+                                                        {pgConfig.passwordConfigured &&
+                                                            !pgConfig.clearPassword && (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={!pgConfig.enabled}
+                                                                    onClick={() =>
+                                                                        setPgConfig((prev) => ({
+                                                                            ...prev,
+                                                                            password: '',
+                                                                            clearPassword: true,
+                                                                        }))
+                                                                    }
+                                                                    className="text-[11px] font-mono text-rose-400 hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                                                >
+                                                                    {ui.clearPassword}
+                                                                </button>
+                                                            )}
+                                                    </div>
+                                                    <div className="relative">
+                                                        <input
+                                                            type={
+                                                                showPgPassword
+                                                                    ? 'text'
+                                                                    : 'password'
+                                                            }
+                                                            value={pgConfig.password}
+                                                            disabled={!pgConfig.enabled}
+                                                            onChange={(e) =>
+                                                                setPgConfig((prev) => ({
+                                                                    ...prev,
+                                                                    password: e.target.value,
+                                                                    clearPassword: false,
+                                                                }))
+                                                            }
+                                                            placeholder={
+                                                                pgConfig.clearPassword
+                                                                    ? ui.passwordCleared
+                                                                    : pgConfig.passwordConfigured
+                                                                      ? ui.passwordSavedPlaceholder
+                                                                      : ''
+                                                            }
+                                                            autoComplete="new-password"
+                                                            className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 pr-16 text-sm text-slate-200 font-mono focus:outline-none focus:border-cyan-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            disabled={!pgConfig.enabled}
+                                                            onClick={() =>
+                                                                setShowPgPassword((p) => !p)
+                                                            }
+                                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 hover:text-cyan-400 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                                            aria-label={
+                                                                showPgPassword
+                                                                    ? ui.hidePass
+                                                                    : ui.showPass
+                                                            }
+                                                        >
+                                                            {showPgPassword ? '🙈' : '👁'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {!pgConfig.enabled && (
+                                                <div className="rounded-xl border border-slate-700/60 bg-slate-900/50 px-4 py-3 text-xs text-slate-400">
+                                                    ℹ️ {ui.pgNote}
+                                                </div>
+                                            )}
+
+                                            <div className="flex flex-wrap items-center gap-3">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleTestPostgres}
+                                                    disabled={
+                                                        !pgConfig.enabled ||
+                                                        pgTestState.loading ||
+                                                        !isPgReady
+                                                    }
+                                                    className="bg-slate-900 border border-slate-700 hover:border-cyan-500/60 text-slate-200 font-mono text-xs px-4 py-2 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                                >
+                                                    {pgTestState.loading
+                                                        ? ui.testing
+                                                        : ui.testBtn}
+                                                </button>
+                                                {pgTestState.status && (
+                                                    <span
+                                                        className={`text-xs font-mono ${
+                                                            pgTestState.status === 'success'
+                                                                ? 'text-emerald-500'
+                                                                : 'text-rose-400'
+                                                        }`}
+                                                    >
+                                                        {pgTestState.message}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </section>
+
+                                        {/* SAVE BAR */}
+                                        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-800/70">
+                                            <div className="text-xs font-mono">
+                                                {pgSaveMessage && (
+                                                    <span
+                                                        className={
+                                                            pgSaveMessage.type === 'success'
+                                                                ? 'text-emerald-500'
+                                                                : 'text-rose-400'
+                                                        }
+                                                    >
+                                                        {pgSaveMessage.text}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <button
+                                                type="submit"
+                                                disabled={pgSaving}
+                                                className="bg-linear-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-mono text-xs font-bold px-6 py-2.5 rounded-xl shadow-lg transition-all disabled:opacity-50 cursor-pointer"
+                                            >
+                                                {pgSaving ? ui.saving : ui.saveBtn}
                                             </button>
                                         </div>
                                     </form>

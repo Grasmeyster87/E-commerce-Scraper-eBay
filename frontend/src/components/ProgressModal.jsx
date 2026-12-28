@@ -13,6 +13,7 @@ export default function ProgressModal({ isOpen, onClose, saveSteps }) {
         if (step.id === 'pdf') return t('progressModal.exportPdf');
         if (step.id === 'mongodb') return 'MongoDB';
         if (step.id === 'atlas') return 'MongoDB Atlas';
+        if (step.id === 'postgresql') return 'PostgreSQL';
         return step.name;
     };
 
