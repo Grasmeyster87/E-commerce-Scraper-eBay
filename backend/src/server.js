@@ -11,9 +11,23 @@ import { SettingsDBService } from './utils/settingsDbService.js';
 import { LinkChecker } from './utils/linkChecker.js';
 import { ProductScraperService } from './services/productScraperService.js';
 import { BrowserService } from './services/browser.js';
-import { getMongoSettings, getMongoCredentials, updateEnvFile } from './utils/envService.js';
+import {
+    getMongoSettings,
+    getMongoCredentials,
+    getPostgresSettings,
+    getPostgresCredentials,
+    updateEnvFile,
+} from './utils/envService.js';
 import { MongoDBService } from './utils/mongoDbService.js';
 import { AtlasDBService } from './utils/atlasDbService.js';
+import { PostgresDBService } from './utils/postgresDbService.js';
+import {
+    runStartupDatabaseChecks,
+    checkSingleDatabase,
+    getCachedDatabaseStatus,
+    waitForDatabaseStatus,
+    recordManualTestResult,
+} from './utils/dbConnectionChecker.js';
 
 const app = express();
 const PORT = process.env.PORT || 5050;
@@ -284,6 +298,10 @@ app.get('/api/settings/delays', async (req, res) => {
 
 app.listen(PORT, () => {
     console.log(`🟢 Server started: http://localhost:${PORT}`);
+    // Automatically validate backend/.env credentials and test all enabled DB connections on startup
+    runStartupDatabaseChecks({ log: true }).catch((err) => {
+        console.error('❌ [DB CHECK] Startup check error:', err.message);
+    });
 });
 
 // Endpoint for deleting an active table from a database
@@ -649,15 +667,23 @@ app.post('/api/save', async (req, res) => {
 app.get('/api/settings/mongodb', (req, res) => {
     try {
         const settings = getMongoSettings();
-        res.json({ success: true, ...settings });
+        const status = getCachedDatabaseStatus();
+        res.json({
+            success: true,
+            ...settings,
+            connectionStatus: {
+                local: status.local,
+                atlas: status.atlas,
+            },
+        });
     } catch (error) {
         console.error('❌ Error reading MongoDB settings:', error.message);
         res.status(500).json({ success: false, error: error.message });
     }
 });
 
-// POST: Save MongoDB and Atlas connection configuration into backend/.env
-app.post('/api/settings/mongodb', (req, res) => {
+// POST: Save MongoDB and Atlas connection configuration into backend/.env and re-check enabled connections
+app.post('/api/settings/mongodb', async (req, res) => {
     const { local = {}, atlas = {} } = req.body || {};
     try {
         const existingLocal = getMongoCredentials('local');
@@ -688,8 +714,20 @@ app.post('/api/settings/mongodb', (req, res) => {
             ATLAS_URI: atlas.uri !== undefined ? String(atlas.uri).trim() : existingAtlas.uri,
         });
 
+        const [localStatus, atlasStatus] = await Promise.all([
+            checkSingleDatabase('local', { log: true }),
+            checkSingleDatabase('atlas', { log: true }),
+        ]);
+
         const settings = getMongoSettings();
-        res.json({ success: true, ...settings });
+        res.json({
+            success: true,
+            ...settings,
+            connectionStatus: {
+                local: localStatus,
+                atlas: atlasStatus,
+            },
+        });
     } catch (error) {
         console.error('❌ Error saving MongoDB settings:', error.message);
         res.status(500).json({ success: false, error: error.message });
@@ -723,8 +761,18 @@ app.post('/api/settings/mongodb/test', async (req, res) => {
                 ? await AtlasDBService.testConnection(overrides)
                 : await MongoDBService.testConnection(overrides);
 
+        recordManualTestResult(target, {
+            ok: Boolean(result.success),
+            target: result.target || '',
+            message: result.target ? `Connected: ${result.target}` : 'Connected',
+        });
+
         res.json(result);
     } catch (error) {
+        recordManualTestResult(target, {
+            ok: false,
+            message: error.message,
+        });
         console.error(`❌ MongoDB (${target}) connection test failed:`, error.message);
         res.status(500).json({ success: false, error: error.message });
     }
@@ -768,6 +816,133 @@ app.post('/api/save/atlas', async (req, res) => {
         res.json(result);
     } catch (error) {
         console.error('❌ MongoDB Atlas export error:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// ==========================================
+// POSTGRESQL 17 SETTINGS AND EXPORT ROUTES
+// ==========================================
+
+// GET: Retrieve PostgreSQL connection configuration from backend/.env (password masked)
+app.get('/api/settings/postgresql', (req, res) => {
+    try {
+        const settings = getPostgresSettings();
+        const status = getCachedDatabaseStatus();
+        res.json({
+            success: true,
+            ...settings,
+            connectionStatus: status.postgresql,
+        });
+    } catch (error) {
+        console.error('❌ Error reading PostgreSQL settings:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Save PostgreSQL connection configuration into backend/.env and re-check if enabled
+app.post('/api/settings/postgresql', async (req, res) => {
+    const body = req.body || {};
+    try {
+        const existing = getPostgresCredentials();
+
+        const nextPassword =
+            body.clearPassword === true
+                ? ''
+                : body.password !== undefined && body.password !== ''
+                  ? String(body.password)
+                  : existing.password;
+
+        updateEnvFile({
+            PG_ENABLED: body.enabled ? 'true' : 'false',
+            PGHOST: body.host !== undefined ? String(body.host).trim() : existing.host,
+            PGPORT: body.port !== undefined ? String(body.port).trim() : String(existing.port || '5433'),
+            PGDATABASE: body.database !== undefined ? String(body.database).trim() : existing.database,
+            PGUSER: body.user !== undefined ? String(body.user).trim() : existing.user,
+            PGPASSWORD: nextPassword,
+        });
+
+        const connectionStatus = await checkSingleDatabase('postgresql', { log: true });
+        const settings = getPostgresSettings();
+        res.json({ success: true, ...settings, connectionStatus });
+    } catch (error) {
+        console.error('❌ Error saving PostgreSQL settings:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Test connection to PostgreSQL 17
+app.post('/api/settings/postgresql/test', async (req, res) => {
+    const { config } = req.body || {};
+    try {
+        const existing = getPostgresCredentials();
+        const overrides = config
+            ? {
+                  host: config.host !== undefined ? String(config.host).trim() : existing.host,
+                  port: config.port !== undefined ? String(config.port).trim() : String(existing.port || '5433'),
+                  database: config.database !== undefined ? String(config.database).trim() : existing.database,
+                  user: config.user !== undefined ? String(config.user).trim() : existing.user,
+                  password:
+                      config.clearPassword === true
+                          ? ''
+                          : config.password !== undefined && config.password !== ''
+                            ? String(config.password)
+                            : existing.password,
+              }
+            : null;
+
+        const result = await PostgresDBService.testConnection(overrides);
+        recordManualTestResult('postgresql', {
+            ok: Boolean(result.success),
+            target: result.target || '',
+            message: result.target ? `Connected: ${result.target}` : 'Connected',
+        });
+        res.json(result);
+    } catch (error) {
+        recordManualTestResult('postgresql', {
+            ok: false,
+            message: error.message,
+        });
+        console.error('❌ PostgreSQL connection test failed:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// GET: Retrieve latest cached startup/auto connection check status for all DB targets
+app.get('/api/settings/databases/status', async (req, res) => {
+    try {
+        const refresh = req.query.refresh === 'true';
+        const status = refresh
+            ? await runStartupDatabaseChecks({ log: true })
+            : await waitForDatabaseStatus();
+        res.json({ success: true, ...status });
+    } catch (error) {
+        console.error('❌ Error checking database status:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Force re-validation of backend/.env and connection test for all enabled DB targets
+app.post('/api/settings/databases/check', async (req, res) => {
+    try {
+        const status = await runStartupDatabaseChecks({ log: true });
+        res.json({ success: true, ...status });
+    } catch (error) {
+        console.error('❌ Error checking database status:', error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// POST: Save active table data + _goods table (with foreign key) to PostgreSQL 17
+app.post('/api/save/postgresql', async (req, res) => {
+    const { dbSettings, tableName, visualizerLayout } = req.body || {};
+    try {
+        const tableData = await prepareTableDataForMongo(dbSettings, tableName, visualizerLayout);
+        const goodsData = await DBService.getProductDetailsList(dbSettings, tableName);
+        const result = await PostgresDBService.saveToPostgreSQL(tableData, tableName, null, goodsData);
+        res.json(result);
+    } catch (error) {
+        console.error('❌ PostgreSQL export error:', error.message);
         res.status(500).json({ success: false, error: error.message });
     }
 });

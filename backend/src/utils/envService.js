@@ -139,7 +139,8 @@ export function buildMongoUri({ uri, user = '', password = '', requireCredential
 }
 
 /**
- * Reads current MongoDB and Atlas configuration from backend/.env.
+ * Reads current MongoDB and Atlas configuration from backend/.env,
+ * including explicit missingFields diagnostics.
  * Does not expose raw passwords in the API response.
  */
 export function getMongoSettings() {
@@ -150,10 +151,28 @@ export function getMongoSettings() {
     const localPassword = env.MONGODB_PASSWORD ?? process.env.MONGODB_PASSWORD ?? '';
     const localUri = env.MONGODB_URI ?? process.env.MONGODB_URI ?? '';
 
+    const localMissing = [];
+    const localWarnings = [];
+    const localUriTrimmed = localUri.trim();
+    const localUriValid = !localUriTrimmed || /^mongodb(?:\+srv)?:\/\//i.test(localUriTrimmed);
+    if (!localUriTrimmed) localMissing.push('uri');
+    else if (!localUriValid) localMissing.push('uri (invalid scheme)');
+    if (localUser.trim() && !localPassword) {
+        localWarnings.push('password is empty while username is set');
+    }
+
     const atlasEnabled = (env.ATLAS_ENABLED ?? process.env.ATLAS_ENABLED) === 'true';
     const atlasUser = env.ATLAS_USER ?? process.env.ATLAS_USER ?? '';
     const atlasPassword = env.ATLAS_PASSWORD ?? process.env.ATLAS_PASSWORD ?? '';
     const atlasUri = env.ATLAS_URI ?? process.env.ATLAS_URI ?? '';
+
+    const atlasMissing = [];
+    const atlasUriTrimmed = atlasUri.trim();
+    const atlasUriValid = !atlasUriTrimmed || /^mongodb(?:\+srv)?:\/\//i.test(atlasUriTrimmed);
+    if (!atlasUser.trim()) atlasMissing.push('user');
+    if (!atlasPassword) atlasMissing.push('password');
+    if (!atlasUriTrimmed) atlasMissing.push('uri');
+    else if (!atlasUriValid) atlasMissing.push('uri (invalid scheme)');
 
     return {
         local: {
@@ -161,14 +180,18 @@ export function getMongoSettings() {
             user: localUser,
             uri: localUri,
             passwordConfigured: Boolean(localPassword),
-            isConfigured: Boolean(localUri.trim()),
+            isConfigured: localMissing.length === 0,
+            missingFields: localMissing,
+            warnings: localWarnings,
         },
         atlas: {
             enabled: atlasEnabled,
             user: atlasUser,
             uri: atlasUri,
             passwordConfigured: Boolean(atlasPassword),
-            isConfigured: Boolean(atlasUri.trim() && atlasUser.trim() && atlasPassword),
+            isConfigured: atlasMissing.length === 0,
+            missingFields: atlasMissing,
+            warnings: [],
         },
     };
 }
@@ -239,4 +262,55 @@ export function sanitizeForMongo(value) {
         return result;
     }
     return value;
+}
+
+/**
+ * Reads current PostgreSQL configuration from backend/.env,
+ * including explicit missingFields diagnostics.
+ * Does not expose raw password in the API response.
+ */
+export function getPostgresSettings() {
+    const env = { ...readEnvFile() };
+
+    const enabled = (env.PG_ENABLED ?? process.env.PG_ENABLED) === 'true';
+    const host = env.PGHOST ?? process.env.PGHOST ?? 'localhost';
+    const port = env.PGPORT ?? process.env.PGPORT ?? '5433';
+    const database = env.PGDATABASE ?? process.env.PGDATABASE ?? '';
+    const user = env.PGUSER ?? process.env.PGUSER ?? '';
+    const password = env.PGPASSWORD ?? process.env.PGPASSWORD ?? '';
+
+    const portNum = Number(port);
+    const validPort = Number.isInteger(portNum) && portNum > 0 && portNum <= 65535;
+    const missingFields = [];
+    if (!String(host).trim()) missingFields.push('PGHOST');
+    if (!validPort) missingFields.push('PGPORT');
+    if (!String(database).trim()) missingFields.push('PGDATABASE');
+    if (!String(user).trim()) missingFields.push('PGUSER');
+    if (!password) missingFields.push('PGPASSWORD');
+
+    return {
+        enabled,
+        host,
+        port: String(port || ''),
+        database,
+        user,
+        passwordConfigured: Boolean(password),
+        isConfigured: missingFields.length === 0,
+        missingFields,
+    };
+}
+
+/**
+ * Reads raw PostgreSQL credentials (server-side only).
+ */
+export function getPostgresCredentials() {
+    const env = { ...readEnvFile() };
+    return {
+        enabled: (env.PG_ENABLED ?? process.env.PG_ENABLED) === 'true',
+        host: env.PGHOST ?? process.env.PGHOST ?? 'localhost',
+        port: Number(env.PGPORT ?? process.env.PGPORT ?? 5433) || 5432,
+        database: env.PGDATABASE ?? process.env.PGDATABASE ?? '',
+        user: env.PGUSER ?? process.env.PGUSER ?? '',
+        password: env.PGPASSWORD ?? process.env.PGPASSWORD ?? '',
+    };
 }

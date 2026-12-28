@@ -82,12 +82,42 @@ startServers();*/
 
 // start.js (project root)
 import { createServer } from 'net';
-import { writeFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Updates (or appends) a single key in a .env file while preserving all other
+ * variables and comments (MongoDB, Atlas, PostgreSQL credentials, etc.).
+ */
+function upsertEnvKey(filePath, key, value) {
+    const existingLines = existsSync(filePath)
+        ? readFileSync(filePath, 'utf8').split(/\r?\n/)
+        : [];
+
+    const keyRegex = new RegExp(`^\\s*${key}\\s*=`);
+    let updated = false;
+    const nextLines = existingLines.map((line) => {
+        if (!updated && keyRegex.test(line)) {
+            updated = true;
+            return `${key}=${value}`;
+        }
+        return line;
+    });
+
+    while (nextLines.length > 0 && nextLines[nextLines.length - 1] === '') {
+        nextLines.pop();
+    }
+
+    if (!updated) {
+        nextLines.push(`${key}=${value}`);
+    }
+
+    writeFileSync(filePath, `${nextLines.join('\n')}\n`, 'utf8');
+}
 
 // Helper to find an available port
 const getFreePort = (startPort) =>
@@ -113,15 +143,12 @@ async function startServers() {
         `✅ Знайдено порти: Backend -> ${backendPort}, Frontend -> ${frontendPort}`,
     );
 
-    // Write selected ports to config files (.env)
+    // Write selected ports to config files (.env) WITHOUT overwriting existing DB credentials
     const backendEnvPath = path.join(__dirname, 'backend', '.env');
     const frontendEnvPath = path.join(__dirname, 'frontend', '.env');
 
-    writeFileSync(backendEnvPath, `PORT=${backendPort}\n`);
-    writeFileSync(
-        frontendEnvPath,
-        `VITE_BACKEND_URL=http://localhost:${backendPort}\n`,
-    );
+    upsertEnvKey(backendEnvPath, 'PORT', backendPort);
+    upsertEnvKey(frontendEnvPath, 'VITE_BACKEND_URL', `http://localhost:${backendPort}`);
 
     console.log('📝 Файли .env оновлено!');
 
